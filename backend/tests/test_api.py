@@ -44,7 +44,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(
         rec_system,
         "get_user_recommendations",
-        lambda user_id, num_recs=5: [
+        lambda user_id, num_recs=5, seed_product_ids=None: [
             {"product_id": "P001", "category": "Electronics", "rec_strategy": "popularity_baseline", "product_name": "Sample Product"},
             {"product_id": "P002", "category": "Books", "rec_strategy": "popularity_baseline", "product_name": "Book Product"},
         ][:num_recs],
@@ -112,6 +112,69 @@ def test_recommendations_respect_preferences(client):
     assert response.status_code == 200
     assert len(payload) == 1
     assert payload[0]["product_id"] == "P001"
+
+
+def test_login_returns_refresh_token_and_refresh_works(client):
+    client.post("/api/auth/signup", json={"username": "ref", "email": "ref@example.com", "password": "secret1"})
+    login = client.post("/api/auth/login", json={"email": "ref@example.com", "password": "secret1"}).get_json()
+    assert login["refresh_token"]
+    assert login["access_token"] == login["token"]
+
+    refreshed = client.post("/api/auth/refresh", json={"refresh_token": login["refresh_token"]})
+    assert refreshed.status_code == 200
+    new_access = refreshed.get_json()["access_token"]
+
+    # The freshly minted access token works on a protected route.
+    prefs = client.get("/api/preferences", headers={"Authorization": f"Bearer {new_access}"})
+    assert prefs.status_code == 200
+
+
+def test_refresh_token_cannot_be_used_as_access_token(client):
+    client.post("/api/auth/signup", json={"username": "typ", "email": "typ@example.com", "password": "secret1"})
+    login = client.post("/api/auth/login", json={"email": "typ@example.com", "password": "secret1"}).get_json()
+
+    resp = client.get("/api/preferences", headers={"Authorization": f"Bearer {login['refresh_token']}"})
+    assert resp.status_code == 401
+
+
+def test_refresh_fails_after_password_reset(client, monkeypatch):
+    client.post("/api/auth/signup", json={"username": "rot", "email": "rot@example.com", "password": "secret1"})
+    login = client.post("/api/auth/login", json={"email": "rot@example.com", "password": "secret1"}).get_json()
+    old_refresh = login["refresh_token"]
+
+    # Obtain a dev reset code and reset the password (bumps token_version).
+    monkeypatch.setattr("api.auth_routes.send_reset_email", lambda email, code: (False, "no smtp"))
+    code = client.post("/api/auth/forget-password", json={"email": "rot@example.com"}).get_json()["reset_code"]
+    reset = client.post(
+        "/api/auth/reset-password",
+        json={"email": "rot@example.com", "code": code, "new_password": "secret2"},
+    )
+    assert reset.status_code == 200
+
+    # The old refresh token is now invalid (token_version advanced).
+    resp = client.post("/api/auth/refresh", json={"refresh_token": old_refresh})
+    assert resp.status_code == 401
+
+
+def test_logout_succeeds(client):
+    headers = auth_headers(client)
+    resp = client.post("/api/auth/logout", headers=headers)
+    assert resp.status_code == 200
+
+
+def test_response_has_request_id_header(client):
+    resp = client.get("/api/products")
+    assert resp.status_code == 200
+    assert resp.headers.get("X-Request-ID")
+
+
+def test_response_has_security_headers(client):
+    resp = client.get("/api/products")
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "DENY"
+    assert resp.headers.get("Referrer-Policy") == "no-referrer"
+    assert "max-age=" in (resp.headers.get("Strict-Transport-Security") or "")
+    assert resp.headers.get("Content-Security-Policy")
 
 
 def test_password_reset_returns_dev_code_when_smtp_unavailable(client, monkeypatch):

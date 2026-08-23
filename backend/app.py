@@ -1,14 +1,13 @@
 from flask import Flask, jsonify
 from flask_cors import CORS
-from flask_limiter import Limiter
-from flask_limiter.util import get_remote_address
 import os
 import re
 from dotenv import load_dotenv
 from routes import api_bp
 from ml_model import rec_system
 from config import Config
-from redis_client import redis_available
+from extensions import limiter
+from observability import configure_logging, init_observability
 from database import bootstrap_postgres_from_json, db, using_postgres
 from pg_db import db as postgres_db
 
@@ -23,7 +22,9 @@ DEFAULT_CORS_ORIGINS = (
 
 
 def resolve_cors_origins():
-    configured = os.environ.get("CORS_ORIGINS", "*").strip()
+    # Default is the known allowlist, NOT a wildcard. A wildcard is only used
+    # when CORS_ORIGINS is explicitly set to "*" (discouraged in production).
+    configured = os.environ.get("CORS_ORIGINS", "").strip()
     if configured == "*":
         return "*"
 
@@ -39,6 +40,8 @@ def create_app():
     load_dotenv(override=False)
     Config.validate() if Config.APP_ENV == "production" else None
 
+    configure_logging()
+
     app = Flask(__name__)
     app.config["SECRET_KEY"] = Config.SECRET_KEY
     cors_origins = resolve_cors_origins()
@@ -47,17 +50,17 @@ def create_app():
     else:
         CORS(app, resources={r"/api/*": {"origins": cors_origins}})
 
-    # Rate limiting on auth endpoints
-    limiter = Limiter(
-        app=app,
-        key_func=get_remote_address,
-        default_limits=["200 per minute"],
-        storage_uri=Config.REDIS_URL if redis_available() else "memory://",
-    )
-    limiter.limit("10 per minute")(api_bp)
+    # Rate limiting: global defaults live on the limiter; strict per-endpoint
+    # limits are applied via decorators in the route modules (see auth_routes).
+    # Disabled under the test environment so the suite is deterministic.
+    app.config["RATELIMIT_ENABLED"] = Config.APP_ENV != "test"
+    limiter.init_app(app)
 
     # Register blueprints
     app.register_blueprint(api_bp, url_prefix='/api')
+
+    # Structured logging, request IDs, latency, and JSON error handling.
+    init_observability(app)
 
     @app.get("/")
     def index():

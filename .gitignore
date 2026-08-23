@@ -62,3 +62,9 @@ backend/data/user_experiment_assignments.json
 frontend_backup/
 backend/package-lock.json
 backend/.tmp/
+
+# ML datasets (downloaded, regenerable — never commit)
+backend/data/*.csv
+backend/data/*.jsonl
+backend/data/reviews_5core.csv
+backend/data/meta.jsonl

@@ -3,6 +3,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Eye, EyeOff, Sparkles, ShieldCheck, BarChart3, ArrowRight } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
+import GoogleSignInButton from '../components/GoogleSignInButton';
 import api from '../lib/api';
 
 const Login = () => {
@@ -20,8 +21,8 @@ const Login = () => {
         setIsSubmitting(true);
         try {
             const response = await api.post('/auth/login', { email, password });
-            const { token, user } = response.data;
-            login(token, user || { email });
+            const { token, refresh_token, user } = response.data;
+            login(token, refresh_token, user || { email });
             try {
                 const prefResponse = await api.get('/preferences', {
                     headers: { Authorization: `Bearer ${token}` }
@@ -104,6 +105,14 @@ const Login = () => {
                         </button>
                     </form>
 
+                    <div style={styles.divider}>
+                        <span style={styles.dividerLine} />
+                        <span style={styles.dividerText}>or continue with</span>
+                        <span style={styles.dividerLine} />
+                    </div>
+
+                    <GoogleSignInButton onError={setError} redirectTo="/dashboard" />
+
                     <p style={styles.footer}>
                         New to the platform? <Link to="/signup" style={{ fontWeight: 700 }}>Create an account</Link>
                     </p>
@@ -115,7 +124,7 @@ const Login = () => {
 
 const HighlightCard = ({ icon, title, desc }) => (
     <div style={styles.highlightCard}>
-        <div style={{ color: '#ff9900', flexShrink: 0 }}>{icon}</div>
+        <div style={{ color: '#ff9a76', flexShrink: 0 }}>{icon}</div>
         <div>
             <strong style={{ display: 'block', fontSize: '0.88rem' }}>{title}</strong>
             <span style={{ fontSize: '0.78rem', color: 'rgba(255,255,255,0.55)' }}>{desc}</span>
@@ -138,13 +147,13 @@ const styles = {
         border: '1px solid var(--clr-border)',
     },
     brandPanel: {
-        background: 'linear-gradient(160deg, #131921 0%, #1a2332 60%, #232f3e 100%)',
+        background: 'linear-gradient(160deg, #17132b 0%, #241d43 55%, #322863 100%)',
         color: '#fff', padding: '40px 36px',
         display: 'flex', flexDirection: 'column', gap: '20px',
     },
     logoRow: { marginBottom: '10px' },
     badgeTag: {
-        display: 'inline-block', background: 'rgba(255,153,0,0.15)', color: '#ff9900',
+        display: 'inline-block', background: 'rgba(255,122,89,0.18)', color: '#ff9a76',
         padding: '4px 12px', borderRadius: '9999px', fontSize: '0.7rem',
         fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.6px',
     },
@@ -180,6 +189,9 @@ const styles = {
         background: 'none', border: 'none', color: 'var(--clr-text-muted)', cursor: 'pointer', padding: 0,
     },
     footer: { fontSize: '0.85rem', color: 'var(--clr-text-muted)', textAlign: 'center' },
+    divider: { display: 'flex', alignItems: 'center', gap: '12px', margin: '4px 0' },
+    dividerLine: { flex: 1, height: '1px', background: 'var(--clr-border)' },
+    dividerText: { fontSize: '0.75rem', color: 'var(--clr-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' },
 };
 
 export default Login;

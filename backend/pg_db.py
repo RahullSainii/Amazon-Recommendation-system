@@ -1,12 +1,15 @@
 import copy
+import logging
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlunparse
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine, select
+from sqlalchemy import DateTime, Index, Integer, String, Text, create_engine, select, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from config import Config
+
+logger = logging.getLogger(__name__)
 
 
 class Base(DeclarativeBase):
@@ -30,6 +33,27 @@ class AppDocument(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+
+    __table_args__ = (
+        # Most lookups are "all docs in a collection matching a key" — the
+        # dominant patterns are by user_id (carts, wishlists, prefs, interactions)
+        # and by product_id. These functional indexes let those filters use an
+        # index instead of a full-collection scan.
+        Index(
+            "ix_app_documents_collection_user_id",
+            "collection_name",
+            text("(payload ->> 'user_id')"),
+        ),
+        Index(
+            "ix_app_documents_collection_product_id",
+            "collection_name",
+            text("(payload ->> 'product_id')"),
+        ),
+    )
+    # NOTE: the partial UNIQUE index on (payload ->> 'email') for the users
+    # collection is created separately, best-effort, in
+    # ``PostgresDatabase._ensure_constraints`` so that pre-existing duplicate
+    # emails cannot fail create_all and disable the whole Postgres backend.
 
 
 class PostgresDatabase:
@@ -62,11 +86,52 @@ class PostgresDatabase:
                 Base.metadata.create_all(self.engine)
                 self.database_url = candidate_url
                 self.init_error = None
+                self._ensure_constraints()
                 break
             except Exception as exc:
                 self.init_error = exc
                 self.engine = None
                 self.SessionLocal = None
+
+    def _ensure_constraints(self):
+        """Create indexes/constraints explicitly (idempotent).
+
+        ``create_all`` only builds indexes when it first creates the table, so
+        on an already-existing ``app_documents`` table new indexes would never
+        appear. We therefore issue ``CREATE INDEX IF NOT EXISTS`` here so both
+        fresh and existing deployments converge to the same schema. The unique
+        email index is best-effort: pre-existing duplicate emails should surface
+        as a warning rather than disable the whole Postgres backend.
+        """
+        # Non-unique functional indexes covering the dominant lookup patterns.
+        index_ddls = [
+            "CREATE INDEX IF NOT EXISTS ix_app_documents_collection_user_id "
+            "ON app_documents (collection_name, (payload ->> 'user_id'))",
+            "CREATE INDEX IF NOT EXISTS ix_app_documents_collection_product_id "
+            "ON app_documents (collection_name, (payload ->> 'product_id'))",
+        ]
+        for ddl in index_ddls:
+            try:
+                with self.engine.begin() as conn:
+                    conn.execute(text(ddl))
+            except Exception as exc:  # pragma: no cover - depends on live DB
+                logger.warning("Could not create index: %s (%s)", ddl, exc)
+
+        # Partial UNIQUE index enforcing one account per email.
+        unique_ddl = text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS uq_app_documents_user_email "
+            "ON app_documents ((payload ->> 'email')) "
+            "WHERE collection_name = 'users'"
+        )
+        try:
+            with self.engine.begin() as conn:
+                conn.execute(unique_ddl)
+        except Exception as exc:  # pragma: no cover - depends on live data
+            logger.warning(
+                "Could not create unique email index (likely duplicate emails "
+                "already present); email uniqueness not enforced at DB level: %s",
+                exc,
+            )
 
     @staticmethod
     def _normalize_database_url(database_url: str) -> str:
@@ -131,6 +196,35 @@ class PostgresDatabase:
     def _clone(document: dict) -> dict:
         return copy.deepcopy(document)
 
+    @staticmethod
+    def _split_query(query: dict | None):
+        """
+        Partition a query into ``(sql_filters, residual)``.
+
+        String-valued equality filters can be pushed into SQL via the JSONB
+        ``->>`` text accessor (which is what the functional indexes cover).
+        Non-string values (ints, lists, bools) fall back to in-Python matching
+        against the already-narrowed row set.
+        """
+        query = query or {}
+        sql_filters = {k: v for k, v in query.items() if isinstance(v, str)}
+        residual = {k: v for k, v in query.items() if not isinstance(v, str)}
+        return sql_filters, residual
+
+    @classmethod
+    def _build_select(cls, collection_name, query: dict | None):
+        """Build an indexed SELECT that pushes string equality into SQL.
+
+        Returns ``(stmt, residual_query)``. This is a pure builder (no session),
+        which also makes the pushdown behaviour unit-testable without a database.
+        """
+        sql_filters, residual = cls._split_query(query)
+        stmt = select(AppDocument).where(AppDocument.collection_name == collection_name)
+        for key, value in sql_filters.items():
+            stmt = stmt.where(AppDocument.payload[key].astext == value)
+        stmt = stmt.order_by(AppDocument.id.asc())
+        return stmt, residual
+
     def get_collection(self, collection_name):
         return self.find(collection_name)
 
@@ -150,26 +244,24 @@ class PostgresDatabase:
         return document
 
     def delete_many(self, collection_name, query=None):
-        query = query or {}
+        stmt, residual = self._build_select(collection_name, query)
         with self._session() as session:
-            rows = session.execute(
-                select(AppDocument).where(AppDocument.collection_name == collection_name)
-            ).scalars().all()
-            matches = [row for row in rows if self._matches(row.payload, query)]
+            rows = session.execute(stmt).scalars().all()
+            matches = [row for row in rows if self._matches(row.payload, residual)]
             for row in matches:
                 session.delete(row)
             session.commit()
         return len(matches)
 
     def find(self, collection_name, query=None, limit=0):
-        query = query or {}
+        stmt, residual = self._build_select(collection_name, query)
+        # Only push LIMIT into SQL when there is no residual (non-string) filter;
+        # otherwise we could under-fetch before Python-side matching runs.
+        if limit and not residual:
+            stmt = stmt.limit(limit)
         with self._session() as session:
-            rows = session.execute(
-                select(AppDocument)
-                .where(AppDocument.collection_name == collection_name)
-                .order_by(AppDocument.id.asc())
-            ).scalars().all()
-            results = [self._clone(row.payload) for row in rows if self._matches(row.payload, query)]
+            rows = session.execute(stmt).scalars().all()
+            results = [self._clone(row.payload) for row in rows if self._matches(row.payload, residual)]
         return results[:limit] if limit else results
 
     def find_one(self, collection_name, query=None):
@@ -177,13 +269,10 @@ class PostgresDatabase:
         return results[0] if results else None
 
     def update_one(self, collection_name, query, update):
+        stmt, residual = self._build_select(collection_name, query)
         with self._session() as session:
-            rows = session.execute(
-                select(AppDocument)
-                .where(AppDocument.collection_name == collection_name)
-                .order_by(AppDocument.id.asc())
-            ).scalars().all()
-            target = next((row for row in rows if self._matches(row.payload, query)), None)
+            rows = session.execute(stmt).scalars().all()
+            target = next((row for row in rows if self._matches(row.payload, residual)), None)
             if target is None:
                 return False
 

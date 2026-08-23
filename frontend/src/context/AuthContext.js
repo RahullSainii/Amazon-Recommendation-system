@@ -1,6 +1,7 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
 import { jwtDecode } from 'jwt-decode';
-import { clearSession, getStoredUser, getToken, setSession } from '../lib/storage';
+import { clearSession, getRefreshToken, getStoredUser, getToken, setSession } from '../lib/storage';
+import api from '../lib/api';
 
 const AuthContext = createContext(null);
 
@@ -30,12 +31,19 @@ export const AuthProvider = ({ children }) => {
         setLoading(false);
     }, []);
 
-    const login = (token, userData) => {
-        setSession(token, userData);
+    const login = (token, refreshToken, userData) => {
+        setSession(token, refreshToken, userData);
         setUser(userData);
     };
 
-    const logout = () => {
+    const logout = async () => {
+        const refreshToken = getRefreshToken();
+        try {
+            // Best-effort server-side revocation; never block logout on it.
+            await api.post('/auth/logout', refreshToken ? { refresh_token: refreshToken } : {});
+        } catch {
+            // ignore network/revocation errors on logout
+        }
         clearSession();
         setUser(null);
     };

@@ -1,5 +1,6 @@
-from flask import jsonify
+from flask import jsonify, request
 
+from auth import token_required
 from config import Config
 from database import db, using_postgres
 from pg_db import db as postgres_db
@@ -8,7 +9,12 @@ from . import api_bp
 
 
 @api_bp.route("/debug/db", methods=["GET"])
+@token_required
 def debug_db():
+    # Diagnostic endpoint: exposes DB config and sample records, so it is
+    # restricted to admins. Never expose this to anonymous callers.
+    if getattr(request, "user_role", "user") != "admin":
+        return jsonify({"message": "Forbidden"}), 403
     product_sample = []
     user_sample = []
     error = None

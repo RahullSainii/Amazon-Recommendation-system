@@ -35,3 +35,6 @@ Thumbs.db
 data/amazon.csv
 data/*.json
 !data/.gitkeep
+
+# ml v2 artefacts (rebuilt via: python -m ml.train && python -m ml.evaluate)
+ml_artifacts/

@@ -4,7 +4,7 @@ from models import Product
 from ml_model import rec_system
 
 from . import api_bp
-from .services import cache_similar_products, get_cached_similar_products
+from .services import cache_similar_products, get_cached_similar_products, get_v2_similar
 from .utils import get_product_record
 from .validators import bounded_int_arg
 
@@ -28,6 +28,9 @@ def get_similar_products(product_id):
     cached = get_cached_similar_products(product_id, limit)
     if cached:
         return jsonify(cached), 200
-    results = rec_system.get_similar_products(product_id, limit)
+    # Prefer the v2 content index; fall back to v1 when v2 is unavailable.
+    results = get_v2_similar(product_id, limit)
+    if results is None:
+        results = rec_system.get_similar_products(product_id, limit)
     cache_similar_products(product_id, limit, results)
     return jsonify(results), 200

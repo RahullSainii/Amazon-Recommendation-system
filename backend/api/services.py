@@ -94,6 +94,41 @@ def get_or_assign_experiment(user_id, experiment_key=DEFAULT_EXPERIMENT_KEY):
     return assignment
 
 
+def get_user_seed_product_ids(user_id, limit=20):
+    """
+    Return the product_ids a user has recently interacted with in-app.
+
+    These live-catalog interactions (view / add_to_cart / purchase) are used as
+    seeds for content-based personalization, so real users get recommendations
+    based on their own behavior rather than a pure popularity baseline.
+    Stronger signals (purchase > add_to_cart > click > view) are ordered first,
+    then by recency.
+    """
+    interactions = db.find("interactions", {"user_id": user_id})
+    if not interactions:
+        return []
+
+    action_weight = {"purchase": 4, "add_to_cart": 3, "click": 2, "view": 1}
+    interactions.sort(
+        key=lambda i: (
+            action_weight.get(i.get("action_type", "view"), 1),
+            i.get("timestamp", ""),
+        ),
+        reverse=True,
+    )
+
+    seen = set()
+    ordered = []
+    for interaction in interactions:
+        pid = interaction.get("product_id")
+        if pid and pid not in seen:
+            seen.add(pid)
+            ordered.append(pid)
+        if len(ordered) >= limit:
+            break
+    return ordered
+
+
 def get_popularity_recommendations(num_recs=8):
     if rec_system.df is None or rec_system.popularity_scores is None:
         return []
@@ -104,12 +139,72 @@ def get_popularity_recommendations(num_recs=8):
     return results.to_dict("records")
 
 
+# ------------------------------------------------------------------ v2 serving
+def _v2():
+    from ml.service import get_recommender
+    return get_recommender()
+
+
+def _hydrate_v2_recs(v2_recs):
+    """Map v2 recommendation dicts (keyed by item_key) into the storefront
+    product shape the frontend expects, enriching from the catalog when present."""
+    from .utils import get_product_record  # local import to avoid cycles
+
+    hydrated = []
+    for rec in v2_recs:
+        pid = rec.get("item_key")
+        if not pid:
+            continue
+        product = get_product_record(pid) or {}
+        price = rec.get("price")
+        merged = dict(product)
+        merged.update(
+            {
+                "product_id": pid,
+                "product_name": product.get("product_name") or rec.get("title") or pid,
+                "category": product.get("category") or rec.get("category", "") or "",
+                "img_link": product.get("img_link") or rec.get("image", "") or "",
+                "discounted_price": product.get("discounted_price")
+                or (f"${float(price):.2f}" if price not in (None, "") and float(price) == float(price) else ""),
+                "brand": product.get("brand") or rec.get("brand", ""),
+                "rec_strategy": rec.get("rec_strategy", "als"),
+                "rec_score": float(rec.get("rec_score", 0) or 0),
+            }
+        )
+        hydrated.append(merged)
+    return hydrated
+
+
+def get_v2_recommendations(user_id, num_recs=8):
+    """Personalized v2 recommendations for a real app user via ALS seed fold-in."""
+    recommender = _v2()
+    if recommender is None:
+        return []
+    seeds = get_user_seed_product_ids(user_id)
+    v2_recs = recommender.recommend_for_seeds(seeds, k=num_recs)
+    return _hydrate_v2_recs(v2_recs)
+
+
+def get_v2_popularity(num_recs=8):
+    recommender = _v2()
+    if recommender is None:
+        return []
+    return _hydrate_v2_recs(recommender.popularity_items(num_recs))
+
+
+def get_v2_similar(product_id, num_recs=8):
+    recommender = _v2()
+    if recommender is None:
+        return None  # signal caller to fall back to v1
+    return _hydrate_v2_recs(recommender.similar_items(product_id, num_recs))
+
+
 def build_recommendation_explanation(rec, user_id=None, preferred_categories=None):
     strategy = rec.get("rec_strategy", "unknown")
     category = (rec.get("category") or "General").split("|")[0].strip()
-    if strategy == "hybrid_cf_popularity":
+    if strategy in ("hybrid_cf_popularity", "als_seed_foldin", "als_hybrid", "content_similar"):
         reason_type = "because_you_viewed"
-        reason_text = f"Recommended from your browsing and shopping signals in {category}."
+        reason_text = f"Based on your activity in {category}."
     elif strategy == "content_based_history":
         reason_type = "because_you_viewed"
         reason_text = f"Similar to items you explored in {category}."

@@ -5,18 +5,12 @@ from database import db
 from ml_model import rec_system
 
 from . import api_bp
+from . import services
 from .services import (
     DEFAULT_EXPERIMENT_KEY,
     build_recommendation_explanation,
-    cache_recommendations,
-    get_analytics_summary,
-    get_cached_recommendations,
-    get_experiment_summary,
-    get_or_assign_experiment,
-    get_popularity_recommendations,
     log_interaction,
     track_experiment_event,
-    track_recommendation_impressions,
 )
 from .utils import get_or_create_doc, now_iso, sanitize_string
 from .validators import bounded_int_arg, error_response, json_body
@@ -51,17 +45,24 @@ def update_preferences():
 @token_required
 def get_recommendations():
     limit = bounded_int_arg("limit", 8, 1, 50)
-    assignment = get_or_assign_experiment(request.user_id)
+    assignment = services.get_or_assign_experiment(request.user_id)
     variant = assignment.get("variant_key", "hybrid")
-    cached = get_cached_recommendations(request.user_id, variant, limit)
+    cached = services.get_cached_recommendations(request.user_id, variant, limit)
     if cached:
-        track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, cached)
+        services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, cached)
         return jsonify(cached), 200
 
     if variant == "popularity":
-        recs = get_popularity_recommendations(limit * 3)
+        recs = services.get_v2_popularity(limit * 3) or services.get_popularity_recommendations(limit * 3)
     else:
-        recs = rec_system.get_user_recommendations(request.user_id, limit * 3)
+        # Serve the v2 recommender (ALS) using the user's logged interactions as
+        # seeds. Fall back to the v1 content model if v2 artefacts are unavailable.
+        recs = services.get_v2_recommendations(request.user_id, limit * 3)
+        if not recs:
+            seed_product_ids = services.get_user_seed_product_ids(request.user_id)
+            recs = rec_system.get_user_recommendations(
+                request.user_id, limit * 3, seed_product_ids=seed_product_ids
+            )
 
     prefs = db.find_one("preferences", {"user_id": request.user_id}) or {}
     preferred_categories = [str(cat).lower() for cat in prefs.get("categories", []) if cat]
@@ -92,8 +93,8 @@ def get_recommendations():
                 "timestamp": now_iso(),
             },
         )
-        track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, recs)
-        cache_recommendations(request.user_id, variant, limit, recs)
+        services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, recs)
+        services.cache_recommendations(request.user_id, variant, limit, recs)
 
     return jsonify(recs), 200
 
@@ -117,11 +118,11 @@ def record_interaction():
 @token_required
 def analytics_summary():
     days = bounded_int_arg("days", 7, 1, 30)
-    assignment = get_or_assign_experiment(request.user_id)
-    payload = get_analytics_summary(days)
+    assignment = services.get_or_assign_experiment(request.user_id)
+    payload = services.get_analytics_summary(days)
     payload["current_experiment"] = {
         "experiment_key": DEFAULT_EXPERIMENT_KEY,
         "variant_key": assignment.get("variant_key", "hybrid"),
     }
-    payload["experiment_summary"] = get_experiment_summary(DEFAULT_EXPERIMENT_KEY)
+    payload["experiment_summary"] = services.get_experiment_summary(DEFAULT_EXPERIMENT_KEY)
     return jsonify(payload), 200

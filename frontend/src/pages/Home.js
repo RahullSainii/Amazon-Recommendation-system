@@ -106,7 +106,7 @@ const Home = () => {
                     </span>
                     <h1 style={styles.heroTitle}>
                         Discover Products<br />
-                        <span style={{ color: 'var(--clr-primary)' }}>You'll Love</span>
+                        <span style={{ color: 'var(--clr-primary-light)' }}>You'll Love</span>
                     </h1>
                     <p style={styles.heroSubtitle}>
                         Personalized recommendations powered by collaborative filtering, content analysis, and machine learning.
@@ -241,8 +241,8 @@ const ProductCard = ({ product, index, onAddToCart, onWishlist }) => {
 
 const styles = {
     hero: {
-        background: 'linear-gradient(135deg, #131921 0%, #1a2332 60%, #232f3e 100%)',
-        borderRadius: '20px',
+        background: 'linear-gradient(135deg, #17132b 0%, #241d43 55%, #322863 100%)',
+        borderRadius: '24px',
         padding: '48px 40px',
         marginBottom: '32px',
         display: 'flex',
@@ -285,7 +285,7 @@ const styles = {
         minWidth: '100px',
     },
     statIcon: {
-        color: '#ff9900',
+        color: '#ff9a76',
         marginBottom: '8px',
     },
     statValue: {

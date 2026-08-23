@@ -43,8 +43,11 @@ class Product:
     @staticmethod
     def get_all(limit=20):
         from database import db
-        products = db.get_collection("products")
-        return products[:limit] if limit else products
+        # Push LIMIT into the query so we don't load the entire (25K+) catalog
+        # into memory just to slice the first page.
+        if limit:
+            return db.find("products", {}, limit=limit)
+        return db.get_collection("products")
 
 class Rating:
     def __init__(self, user_id, product_id, rating, timestamp=None, _id=None):

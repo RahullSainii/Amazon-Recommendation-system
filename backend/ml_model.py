@@ -57,6 +57,10 @@ class RecommendationSystem:
         self.item_id_map = {}            # product_id → matrix col index
         self.reverse_item_map = {}       # col index → product_id
 
+        # product_id → row index in self.df (built once to avoid O(n) scans
+        # inside recommendation loops)
+        self.product_index = {}
+
         # Popularity scores
         self.popularity_scores = None
 
@@ -143,6 +147,7 @@ class RecommendationSystem:
         self.df = raw.drop_duplicates(subset="product_id").reset_index(drop=True)
         self.df["rating_count"] = self.df["rating_count"].fillna(0)
         self.df["rating"] = self.df["rating"].fillna(0)
+        self._build_product_index()
 
         # ---------- build text content column ----------------------------
         text_cols = [c for c in ["about_product", "product_name", "category",
@@ -186,13 +191,51 @@ class RecommendationSystem:
         logger.info("Content model ready — %d products, vocabulary %d.",
                      len(self.df), len(self.vectorizer.vocabulary_))
 
+    def _build_product_index(self):
+        """Map product_id -> integer row index in self.df for O(1) lookups."""
+        if self.df is None:
+            self.product_index = {}
+            return
+        self.product_index = {
+            pid: idx for idx, pid in enumerate(self.df["product_id"].tolist())
+        }
+
+    def _row_index_for(self, product_id):
+        """Return the df row index for a product_id, or None."""
+        idx = self.product_index.get(product_id)
+        if idx is not None:
+            return idx
+        # Fallback for models restored before the index existed.
+        if self.df is None:
+            return None
+        matches = self.df.index[self.df["product_id"] == product_id]
+        return int(matches[0]) if len(matches) else None
+
+    def _content_scores_for_indices(self, seed_indices):
+        """Aggregate (mean) content similarity across a set of seed row indices."""
+        score_accum = np.zeros(len(self.df))
+        count = 0
+        for idx in seed_indices:
+            if idx is None:
+                continue
+            if self.product_similarity is not None:
+                score_accum += self.product_similarity[idx]
+            elif self.tfidf_matrix is not None:
+                query_vec = self.tfidf_matrix[idx]
+                score_accum += cosine_similarity(query_vec, self.tfidf_matrix).flatten()
+            else:
+                continue
+            count += 1
+        if count == 0:
+            return None
+        return score_accum / count
+
     def get_similar_products(self, product_id, num_similar=5):
         """Content-based: find products with the most similar text profiles."""
         if self.df is None:
             return []
-        try:
-            idx = self.df[self.df["product_id"] == product_id].index[0]
-        except (IndexError, KeyError):
+        idx = self._row_index_for(product_id)
+        if idx is None:
             return []
 
         if self.product_similarity is not None:
@@ -238,12 +281,6 @@ class RecommendationSystem:
         ratings[ratings == 0] = 3.0  # implicit signal: interacted → neutral positive
 
         ui_matrix = csr_matrix((ratings, (rows, cols)), shape=(n_users, n_items))
-
-        # Mean-center per user
-        user_means = np.array(ui_matrix.sum(axis=1)).flatten()
-        user_counts = np.diff(ui_matrix.indptr)
-        user_counts[user_counts == 0] = 1
-        user_means = user_means / user_counts
 
         k = min(n_factors, min(n_users, n_items) - 1)
         if k < 1:
@@ -295,12 +332,14 @@ class RecommendationSystem:
     # ====================================================================
     # HYBRID RECOMMENDER
     # ====================================================================
-    def get_user_recommendations(self, user_id, num_recs=5):
+    def get_user_recommendations(self, user_id, num_recs=5, seed_product_ids=None):
         """
         Hybrid recommendation pipeline:
-        1. If CF scores available → blend with popularity.
-        2. If user has interaction history but CF unavailable → content-based from history.
-        3. Cold-start → popularity baseline.
+        1. If CF scores available (user in the trained CF space) → blend with popularity.
+        2. Else, content-based from the user's seed items. Seeds come from
+           ``seed_product_ids`` (e.g. the user's logged in-app interactions on the
+           live catalog) and/or the CSV-derived interaction history.
+        3. Cold-start (no signal at all) → popularity baseline.
         """
         if self.df is None:
             return []
@@ -308,29 +347,24 @@ class RecommendationSystem:
         # --- Strategy 1: Collaborative + Popularity Hybrid ---------------
         cf_scores = self._predict_cf_scores(str(user_id))
         if cf_scores is not None:
-            # Normalise CF scores to [0, 1]
             cf_min, cf_max = cf_scores.min(), cf_scores.max()
             if cf_max - cf_min > 0:
                 cf_norm = (cf_scores - cf_min) / (cf_max - cf_min)
             else:
                 cf_norm = np.zeros_like(cf_scores)
 
-            # Map scores back to product_ids
             scored = []
             for col_idx in range(len(cf_scores)):
                 pid = self.reverse_item_map.get(col_idx)
                 if pid is None:
                     continue
-                product_row = self.df[self.df["product_id"] == pid]
-                if product_row.empty:
+                df_idx = self._row_index_for(pid)  # O(1) lookup
+                if df_idx is None:
                     continue
-                df_idx = product_row.index[0]
                 pop = self.popularity_scores[df_idx] if self.popularity_scores is not None else 0
-                # Hybrid score: 0.7 × CF + 0.3 × popularity
                 hybrid = 0.7 * cf_norm[col_idx] + 0.3 * pop
                 scored.append((df_idx, hybrid))
 
-            # Remove items user already interacted with
             interacted = set(
                 self.interactions_df[
                     self.interactions_df["user_id"] == str(user_id)
@@ -348,49 +382,43 @@ class RecommendationSystem:
                 results["rec_score"] = [t[1] for t in top_scored]
                 return results.to_dict("records")
 
-        # --- Strategy 2: Content-based from interaction history ----------
-        if not self.interactions_df.empty:
+        # --- Strategy 2: Content-based from seed items -------------------
+        # Prefer explicit seeds (live-catalog interactions logged for real users);
+        # fall back to any CSV-derived history for this user id.
+        seed_pids = list(seed_product_ids or [])
+        if not seed_pids and self.interactions_df is not None and not self.interactions_df.empty:
             user_history = self.interactions_df[
                 self.interactions_df["user_id"].astype(str) == str(user_id)
             ]
             if not user_history.empty:
-                # Aggregate content similarity across all items they liked
-                liked_pids = user_history.sort_values("rating", ascending=False)[
-                    "product_id"
-                ].head(5).tolist()
+                seed_pids = (
+                    user_history.sort_values("rating", ascending=False)["product_id"]
+                    .head(5)
+                    .tolist()
+                )
 
-                score_accum = np.zeros(len(self.df))
-                count = 0
-                for pid in liked_pids:
-                    try:
-                        idx = self.df[self.df["product_id"] == pid].index[0]
-                    except (IndexError, KeyError):
-                        continue
-                    if self.product_similarity is not None:
-                        score_accum += self.product_similarity[idx]
-                    else:
-                        query_vec = self.tfidf_matrix[idx]
-                        score_accum += cosine_similarity(
-                            query_vec, self.tfidf_matrix
-                        ).flatten()
-                    count += 1
+        if seed_pids:
+            # De-duplicate while preserving order, cap the number of seeds.
+            seen = set()
+            ordered_seeds = []
+            for pid in seed_pids:
+                if pid not in seen:
+                    seen.add(pid)
+                    ordered_seeds.append(pid)
+            ordered_seeds = ordered_seeds[:20]
 
-                if count > 0:
-                    score_accum /= count
-                    # Exclude already-seen items
-                    seen_indices = set()
-                    for pid in user_history["product_id"].tolist():
-                        matches = self.df[self.df["product_id"] == pid].index
-                        if len(matches):
-                            seen_indices.add(matches[0])
-                    for idx in seen_indices:
-                        score_accum[idx] = -1
-
-                    top_indices = np.argsort(score_accum)[::-1][:num_recs]
-                    results = self.df.iloc[top_indices].copy()
-                    results["rec_strategy"] = "content_based_history"
-                    results["rec_score"] = score_accum[top_indices]
-                    return results.to_dict("records")
+            seed_indices = [self._row_index_for(pid) for pid in ordered_seeds]
+            score_accum = self._content_scores_for_indices(seed_indices)
+            if score_accum is not None:
+                # Exclude items the user already interacted with.
+                for idx in seed_indices:
+                    if idx is not None:
+                        score_accum[idx] = -1.0
+                top_indices = np.argsort(score_accum)[::-1][:num_recs]
+                results = self.df.iloc[top_indices].copy()
+                results["rec_strategy"] = "content_based_history"
+                results["rec_score"] = score_accum[top_indices]
+                return results.to_dict("records")
 
         # --- Strategy 3: Cold-start — popularity baseline ----------------
         if self.popularity_scores is not None:
@@ -411,10 +439,10 @@ class RecommendationSystem:
         """Get full details for a specific product."""
         if self.df is None:
             return None
-        product = self.df[self.df["product_id"] == product_id]
-        if not product.empty:
-            return product.iloc[0].to_dict()
-        return None
+        idx = self._row_index_for(product_id)
+        if idx is None:
+            return None
+        return self.df.iloc[idx].to_dict()
 
     # ====================================================================
     # EVALUATION
@@ -644,6 +672,7 @@ class RecommendationSystem:
         self.item_id_map = cached["item_id_map"]
         self.reverse_item_map = cached["reverse_item_map"]
         self.popularity_scores = cached["popularity_scores"]
+        self._build_product_index()
         if run_evaluation:
             self.eval_metrics = cached["eval_metrics"]
         else:

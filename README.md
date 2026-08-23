@@ -1,6 +1,27 @@
 # Amazon-Recommendation-System
 
-A high-performance, full-stack recommendation engine mimicking an e-commerce platform. Built with React, Flask, and an advanced Machine Learning Engine integrating Collaborative Filtering, Content-Based, and Popularity paradigms.
+A full-stack e-commerce recommender: React frontend, Flask API, and a two-stage
+ML engine (implicit-ALS retrieval + FAISS ANN, with an optional LightGBM
+re-ranker). Recommendation quality is measured against five baselines with
+bootstrap confidence intervals.
+
+## 📊 Headline result
+
+On **Amazon Reviews 2023 — Video Games (5-core)**, evaluated **leave-last-out**
+(each user's most recent purchase held out), K=10, 95% CIs over 6,000 users:
+
+| Model | NDCG@10 | Recall@10 |
+|---|---|---|
+| **ALS retrieval (served)** | **0.0401** [0.0362, 0.0446] | **0.0758** |
+| item-item CF | 0.0386 [0.0348, 0.0428] | 0.0688 |
+| LightGBM ranker *(ablation)* | 0.0233 [0.0202, 0.0263] | 0.0442 |
+| popularity | 0.0113 [0.0093, 0.0133] | 0.0230 |
+| random | ~0 | ~0 |
+
+**The served model beats the popularity baseline by +256% on NDCG@10 with
+non-overlapping confidence intervals** — a statistically significant win. See
+[`docs/EVALUATION.md`](docs/EVALUATION.md) for the full report, including the
+honest finding that the learned re-ranker did *not* beat tuned ALS.
 
 ## 📐 Architecture
 
@@ -30,17 +51,19 @@ graph TD
 
 - **Frontend:** React, TailwindCSS, Context API
 - **Backend:** Flask (Python), Gunicorn
-- **Machine Learning:** Scikit-Learn, SciPy, Pandas, NumPy
+- **Machine Learning:** `implicit` (ALS), FAISS (ANN), LightGBM (LambdaRank), Scikit-Learn, SciPy, Pandas, NumPy
 - **Database:** PostgreSQL (with JSONB for flexible schema) / JSON backend fallback
 - **Caching & KV:** Redis
 - **Containerization:** Docker (optional)
 
 ## 🚀 Features
 
-- **Hybrid Recommendation Engine:** Seamlessly combines multiple algorithms using dynamically tuned weights for maximum user engagement.
-- **Real-Time Personalization:** Uses an asynchronous event pipeline to capture user interactions and update preferences online.
-- **Robust Caching:** Multi-tiered caching strategy (Redis + local in-memory fallback) to ensure sub-100ms response times for recommendation queries.
-- **Experimentation Framework:** A/B testing support built-in with consistent hashing assignment for evaluating new ranking models.
+- **Two-stage recommender (v2):** ALS collaborative retrieval (via `implicit`) → FAISS ANN candidate generation → LightGBM LambdaRank re-ranking → MMR diversification. A simpler hybrid (SVD + TF-IDF + popularity) is retained as v1.
+- **Event logging with batch retraining:** User interactions (view / add-to-cart / purchase) are logged and merged into the offline training set (`ml/data.py`). Retraining is batch, not online — there is no live model update loop.
+- **Caching with graceful fallback:** Redis caches personalized recommendations and similar-product lookups, with an in-memory/no-op fallback when Redis is unavailable.
+- **Experimentation framework:** A/B assignment via stable SHA-256 hashing. The current experiment toggles between the hybrid and popularity strategies and records impression/click/conversion counters.
+
+> Honesty note: metrics are reported from a reproducible offline harness (`ml/evaluate.py`) with bootstrap confidence intervals. See `docs/EVALUATION.md` for the current numbers, including where the hybrid does and does not beat simpler baselines.
 
 ## 🧑‍💻 Setup Instructions
 
@@ -65,33 +88,54 @@ npm run dev
 
 ## 🧠 ML Methodology
 
-The recommendation engine leverages a **Hybrid Blending Strategy** that combines three distinct approaches:
+Two-stage retrieval-and-rank, evaluated end-to-end:
 
-1. **Popularity Baseline:** Recommends trending items based on global interaction rates. Perfect for cold-start scenarios and baseline conversions.
-2. **Content-Based Filtering (TF-IDF):** Analyzes item metadata (titles, descriptions, categories) to recommend items similar to those a user has interacted with.
-3. **Collaborative Filtering (SVD):** Uses Singular Value Decomposition to uncover latent user-item interaction factors, finding hidden patterns among similar users.
+1. **Retrieval — implicit ALS + FAISS.** An implicit-feedback ALS model
+   (Hu/Koren/Volinsky confidence weighting) learns 64-dim user/item factors;
+   FAISS `IndexFlatIP` serves approximate top-N over item factors. Candidates
+   are the union of ALS top-500, content-embedding top-100, and popularity top-200.
+2. **Ranking — ALS score (served).** Candidates are ordered by ALS score, which
+   the offline evaluation found to be the strongest ranker on this data.
+3. **Re-ranker — LightGBM LambdaRank (optional ablation).** A gradient-boosted
+   ranker trained on ALS-mined hard negatives is available via
+   `use_ranker=True`, but the evaluation showed it does *not* beat plain ALS, so
+   it is not used in serving. This negative result is documented, not hidden.
+4. **Content model — TF-IDF → TruncatedSVD.** Dense item embeddings power
+   content-based candidates and cold-start.
+5. **Cold-start.** Unknown users fall back to popularity; users with seed
+   interactions get content/ALS-based recommendations from those seeds.
 
-**Hybrid Blending:** The system weights each strategy based on user profile richness. Cold-start users lean 80% on Popularity, while established users lean heavily (up to 70%) on Collaborative Filtering.
+The evaluation is deliberately rigorous: five baselines (random, popularity,
+item-item CF, ALS-only, hybrid), per-user metrics with 500-sample bootstrap 95%
+CIs, plus catalog coverage and exposure Gini. Full write-up in
+[`docs/EVALUATION.md`](docs/EVALUATION.md).
 
 ## 📡 API Endpoints
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/auth/login` | Authenticate user and issue JWT |
+| `POST` | `/api/auth/login` | Authenticate; returns access + refresh tokens |
+| `POST` | `/api/auth/refresh` | Exchange a refresh token for a new access token |
 | `GET` | `/api/products` | Paginated product catalog |
-| `GET` | `/api/recommendations/personalized` | Fetch personalized product recommendations |
-| `GET` | `/api/recommendations/similar/<id>` | Fetch similar items to a given product |
-| `POST` | `/api/interactions` | Record a user interaction (click, add-to-cart) |
+| `GET` | `/api/products/<id>/similar` | Content-similar items to a product |
+| `GET` | `/api/recommendations` | Personalized recommendations (auth) |
+| `POST` | `/api/interactions` | Record a user interaction (view/cart/purchase) |
+| `GET` | `/api/ml/health`, `/api/ml/v2/health` | Model health / readiness |
+| `GET` | `/api/ml/v2/metrics` | Latest offline evaluation report |
 
-## 🌟 FAANG Talking Points
+## 🌟 Engineering Notes
 
-- **Scalability:** Architected to handle millions of users through distributed model training (e.g. distributed SVD), decoupled feature stores, and high-throughput model serving layers.
-- **Cold Start Problem:** Handled natively. Brand-new users receive a Popularity baseline mixed with generalized Content-Based recommendations until enough interactions are captured.
-- **Ranking Optimization:** Employs hybrid blending with tunable weights. Paves the way for advanced Learning-to-Rank (LTR) models utilizing gradient boosted trees.
-- **Caching Strategy:** Redis cluster integration for low-latency retrieval of personalized recommendations, similar product matrices, and analytics counters.
-- **Online A/B Testing:** Built-in experimentation framework utilizing stable MD5 hashing for consistent user assignments across multiple concurrent ranking strategies.
-- **Failure Modes:** Designed for graceful degradation. If the ML pipeline is offline, it falls back to the Popularity baseline. If Redis fails, it utilizes local memory structures.
-- **Data Pipeline:** Supports both offline batch training for model generation (SVD/TF-IDF models) and online feature updates for immediate reaction to user inputs.
+- **Cold start:** New/unknown users fall back to a popularity ordering; when seed interactions exist, content-based ANN over the seed items is used.
+- **Learning-to-Rank:** The re-ranker is a LightGBM LambdaRank model trained on ALS-mined hard negatives (to address the two-stage train/serve mismatch) with graded relevance labels.
+- **Evaluation rigor:** Leave-last-out protocol (global-temporal also supported), five baselines (random / popularity / item-item CF / ALS-only / hybrid), per-user metrics with 95% bootstrap CIs, plus catalog coverage and Gini exposure.
+- **Honest ablation:** the LightGBM re-ranker underperformed tuned ALS on this data, so ALS is served and the ranker is kept as a documented experiment (see EVALUATION.md).
+- **Failure modes:** Graceful degradation throughout — Redis → in-memory, FAISS → NumPy top-k, `implicit` → SciPy SVD, LightGBM → ALS blend, Postgres → JSON store.
+- **Data pipeline:** Offline batch training produces all artefacts under `backend/ml_artifacts/`. Logged frontend events are ingested into the next training run; there is no online/streaming update.
+
+### Known limitations / roadmap
+
+- Candidate retrieval recall is the current quality ceiling; improving it is prioritized over ranker tuning.
+- The Postgres adapter currently stores documents as JSONB rows; a normalized relational schema with indexes is planned.
 
 ## 📊 Evaluation Methodology
 

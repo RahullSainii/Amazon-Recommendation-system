@@ -10,8 +10,8 @@ const Navbar = () => {
     const { cart, wishlist } = useShop();
     const navigate = useNavigate();
 
-    const handleLogout = () => {
-        logout();
+    const handleLogout = async () => {
+        await logout();
         navigate('/login');
     };
 
@@ -74,12 +74,12 @@ const NavLink = ({ to, label, icon }) => (
 
 const styles = {
     nav: {
-        background: 'linear-gradient(135deg, #131921 0%, #1a2332 100%)',
+        background: 'linear-gradient(135deg, #17132b 0%, #241d43 100%)',
         color: '#fff',
         position: 'sticky',
         top: 0,
         zIndex: 100,
-        boxShadow: '0 2px 20px rgba(0,0,0,0.3)',
+        boxShadow: '0 4px 24px rgba(23,19,43,0.35)',
         backdropFilter: 'blur(10px)',
     },
     inner: {
@@ -143,8 +143,8 @@ const styles = {
         position: 'absolute',
         top: '-2px',
         right: '-4px',
-        background: '#ff9900',
-        color: '#131921',
+        background: '#ff7a59',
+        color: '#2a0f06',
         borderRadius: '50%',
         width: '18px',
         height: '18px',
@@ -172,9 +172,9 @@ const styles = {
         display: 'flex',
         alignItems: 'center',
         gap: '6px',
-        background: 'linear-gradient(135deg, #ff9900, #e88800)',
-        color: '#131921',
-        borderRadius: '8px',
+        background: 'linear-gradient(135deg, #6c5ce7, #8f83f2)',
+        color: '#fff',
+        borderRadius: '9999px',
         padding: '8px 18px',
         fontSize: '0.88rem',
         fontWeight: 700,

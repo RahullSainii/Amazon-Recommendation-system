@@ -6,6 +6,8 @@ pandas
 numpy
 scikit-learn
 pyjwt
+google-auth
+requests
 bcrypt
 python-dotenv
 gunicorn
@@ -16,3 +18,8 @@ pytest
 sqlalchemy
 psycopg[binary]
 redis
+# --- ML v2 stack ---
+implicit>=0.7.2
+lightgbm>=4.3.0
+faiss-cpu>=1.8.0
+tqdm>=4.66.0

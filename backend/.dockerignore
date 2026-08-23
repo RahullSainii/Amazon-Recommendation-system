@@ -1,0 +1,33 @@
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local runtime / temp data
+.tmp/
+
+# Tests (not needed in the runtime image)
+tests/
+
+# Secrets — provided at runtime, never baked into the image
+.env
+.env.*
+
+# VCS / editor / OS
+.git/
+.gitignore
+.idea/
+.vscode/
+.DS_Store
+
+# Node (not part of the backend image)
+node_modules/
+
+# Notebooks and docs
+*.ipynb

@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { ImageOff } from 'lucide-react';
 
+// Amazon's regionalized "/images/W/WEBP_<token>/images/..." URLs frequently fail
+// to load outside Amazon's own pages. The canonical "/images/I/<id>..." form is
+// stable, so we strip the wrapper. No-op for already-canonical URLs.
+export const normalizeAmazonImage = (url) => {
+  if (!url || typeof url !== 'string') return url;
+  return url.replace(/\/images\/W\/[^/]+\/images\//, '/images/');
+};
+
 const ProductImage = ({
-  src,
+  src: rawSrc,
   alt,
   height = 180,
   imageStyle = {},
   fallbackLabel = 'Image unavailable',
   timeoutMs = 8000,
 }) => {
+  const src = normalizeAmazonImage(rawSrc);
   const [status, setStatus] = useState(src ? 'loading' : 'error');
 
   useEffect(() => {

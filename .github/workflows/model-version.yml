@@ -1,0 +1,59 @@
+name: Prepare model promotion or rollback
+on:
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full SHA of a previously deployed commit for rollback, or leave blank for a candidate
+        required: false
+      run_id:
+        description: Successful retrain workflow run ID for promotion
+        required: false
+permissions:
+  actions: read
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REVISION: ${{ inputs.revision }}
+      RUN: ${{ inputs.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - name: Select one tested model version
+        run: |
+          set -euo pipefail
+          if [[ -n "$REVISION" ]]; then
+            [[ -z "$RUN" && "$REVISION" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$REVISION" HEAD
+            git restore --source="$REVISION" -- backend/serving
+          else
+            [[ "$RUN" =~ ^[0-9]+$ ]]
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > "$RUNNER_TEMP/run.json"
+            jq -e '.path == ".github/workflows/retrain.yml" and .head_branch == "main" and .conclusion == "success" and (.event == "schedule" or .event == "workflow_dispatch")' "$RUNNER_TEMP/run.json"
+            sha=$(jq -r .head_sha "$RUNNER_TEMP/run.json")
+            attempt=$(jq -r .run_attempt "$RUNNER_TEMP/run.json")
+            gh run download "$RUN" -n "serving-$sha-$RUN-$attempt" -D "$RUNNER_TEMP/candidate"
+            for file in items.npz factors.npy evaluation.json reference.json; do
+              cp "$RUNNER_TEMP/candidate/$file" backend/serving/
+            done
+          fi
+      - name: Run inference and API regression tests
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -q
+      - name: Publish a review branch
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add backend/serving
+          git commit -m "Prepare model version for review"
+          git push origin "HEAD:refs/heads/codex/model-$GITHUB_RUN_ID"

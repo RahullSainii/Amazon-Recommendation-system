@@ -14,7 +14,9 @@ def get_products():
     limit = bounded_int_arg("limit", 20, 1, 100)
     offset = bounded_int_arg("offset", 0, 0, 10000000)
     items, total = catalog_page(offset, limit, request.args.get("q", "").strip()[:500],
-                                request.args.get("category", "").strip()[:500])
+                                request.args.get("category", "").strip()[:500],
+                                bounded_int_arg("price", 0, 0, 100000),
+                                bounded_int_arg("rating", 0, 0, 5))
     if request.args.get("paginate") == "1":
         return jsonify(items=items, total=total)
     return jsonify(items)

@@ -85,7 +85,7 @@ const Dashboard = () => {
     return (
         <div className="container" style={{ paddingTop: '32px', paddingBottom: '48px' }}>
             {/* Hero */}
-            <header style={styles.hero} className="animate-fade-in">
+            <header style={styles.hero} className="animate-fade-in dashboard-hero">
                 <div style={styles.heroLeft}>
                     <span className="badge badge-accent">
                         <Brain size={12} /> ML Dashboard
@@ -103,18 +103,18 @@ const Dashboard = () => {
                                     recStrategy === 'popularity_baseline' ? 'Popularity Baseline' : 'our ML engine'}
                         </strong>.
                     </p>
-                    {experimentVariant && (
+                    {analytics?.experiment_summary?.enabled && experimentVariant && (
                         <p style={{ ...styles.heroSub, marginBottom: '10px' }}>
                             Active experiment variant: <strong style={{ color: '#fff', textTransform: 'capitalize' }}>{experimentVariant}</strong>
                         </p>
                     )}
                     <div style={styles.chipRow}>
                         {topCategories.map(c => (
-                            <span key={c} className="badge badge-primary" style={{ fontSize: '0.7rem' }}>{c}</span>
+                            <span key={c} className="badge badge-primary" style={{ color: "#d3caff", fontSize: '0.7rem' }}>{c}</span>
                         ))}
                     </div>
                     <div style={styles.heroActions}>
-                        <button onClick={() => fetchData(true)} disabled={refreshing} className="btn btn-secondary" style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.2)' }}>
+                        <button onClick={() => fetchData(true)} disabled={refreshing} className="btn btn-secondary" style={{ color: '#211940', background: 'white' }}>
                             <RefreshCcw size={14} className={refreshing ? 'spinning' : ''} />
                             {refreshing ? 'Refreshing...' : 'Refresh'}
                         </button>
@@ -138,7 +138,7 @@ const Dashboard = () => {
                     </div>
                     <div className="metrics-row">
                         <MetricCard value={mlMetrics.n_items || 0} label="Products" />
-                        <MetricCard value={mlMetrics.n_users || 0} label="Users" />
+                        <MetricCard value={mlMetrics.n_users || 0} label="Training users" />
                         <MetricCard value={mlMetrics.n_interactions || 0} label="Interactions" />
                         <MetricCard
                             value={mlMetrics.precision_at_10 != null ? (mlMetrics.precision_at_10 * 100).toFixed(1) + '%' : 'N/A'}
@@ -156,7 +156,10 @@ const Dashboard = () => {
                 </section>
             )}
 
-            {analytics && (
+            {analytics?.experiment_summary?.persistent === false && (
+                <p style={{ marginBottom: 24 }}>Live analytics are unavailable. Model scores above are from offline tests.</p>
+            )}
+            {analytics && analytics.experiment_summary?.persistent !== false && (
                 <section className="animate-fade-in-up" style={{ marginBottom: '36px' }}>
                     <div className="section-header">
                         <h2><BarChart3 size={18} /> Experiment & Analytics</h2>
@@ -172,16 +175,18 @@ const Dashboard = () => {
                         <MetricCard value={analytics.totals?.purchase || 0} label="Purchases" icon={<ShoppingBag size={16} />} />
                         <MetricCard value={`${analytics.conversion_rate || 0}%`} label="Conversion" icon={<Activity size={16} />} />
                     </div>
-                    <div style={styles.analyticsGrid}>
+                    <div className="experiment-grid" style={styles.analyticsGrid}>
                         <div className="card" style={styles.analyticsCard}>
-                            <h3 style={styles.analyticsTitle}>Experiment Variants</h3>
+                            <h3 style={styles.analyticsTitle}>{analytics.experiment_summary?.enabled ? 'Experiment variants' : 'Personalized feed'} · lifetime</h3>
                             <div style={styles.variantList}>
                                 {(analytics.experiment_summary?.variants || []).map((variant) => (
                                     <div key={variant.variant_key} style={styles.variantRow}>
                                         <div>
                                             <div style={styles.variantName}>{variant.variant_key}</div>
                                             <div style={styles.variantMeta}>
-                                                {variant.impressions} impressions | {variant.clicks} clicks
+                                                {variant.impressions} impressions · {variant.clicks} clicks
+                                                <br />{variant.cart_rate ?? 0}% cart rate · {variant.unique_products_estimate ?? 0} distinct products (est.)
+                                                <br />{variant.categories_per_list ?? 0} categories per list
                                             </div>
                                         </div>
                                         <div style={styles.variantStats}>
@@ -219,7 +224,7 @@ const Dashboard = () => {
                     <div className="product-grid">
                         {recommendations.map((product, i) => (
                             <DashProductCard key={product.product_id} product={product} index={i}
-                                addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} />
+                                addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} refresh={() => fetchData(true)} />
                         ))}
                     </div>
                 ) : (
@@ -230,13 +235,13 @@ const Dashboard = () => {
             {/* Trending */}
             <section className="animate-fade-in-up">
                 <div className="section-header">
-                    <h2><TrendingUp size={18} /> Trending Now</h2>
+                    <h2><TrendingUp size={18} /> Explore the catalog</h2>
                     <span className="count">{popularProducts.length} items</span>
                 </div>
                 <div className="product-grid">
                     {popularProducts.slice(0, 8).map((product, i) => (
                         <DashProductCard key={product.product_id} product={product} index={i}
-                            addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} />
+                            addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} refresh={() => fetchData(true)} />
                     ))}
                 </div>
             </section>
@@ -249,7 +254,7 @@ const Dashboard = () => {
 const MetricCard = ({ value, label, icon }) => (
     <div className="metric-card">
         {icon && <div style={{ color: 'var(--clr-primary)', marginBottom: '6px' }}>{icon}</div>}
-        <div className="metric-value">{value}</div>
+        <div className="metric-value">{typeof value === 'number' ? value.toLocaleString() : value}</div>
         <div className="metric-label">{label}</div>
     </div>
 );
@@ -265,7 +270,7 @@ const EmptyRecommendationState = () => (
     </div>
 );
 
-const DashProductCard = ({ product, index, addToCart, toggleWishlist, token, showToast }) => {
+const DashProductCard = ({ product, index, addToCart, toggleWishlist, token, showToast, refresh }) => {
     const price = product.discounted_price || product.price || 'N/A';
     const title = product.product_name || product.title || 'Untitled Product';
     const explanation = product.recommendation_explanation;
@@ -293,11 +298,21 @@ const DashProductCard = ({ product, index, addToCart, toggleWishlist, token, sho
                 <span className="badge badge-accent" style={{ fontSize: '0.6rem', alignSelf: 'flex-start' }}>
                     {product.rec_strategy === 'hybrid_cf_popularity' ? 'Hybrid' :
                         product.rec_strategy === 'content_based_history' ? 'Content' :
-                            product.rec_strategy === 'popularity_baseline' ? 'Trending' : product.rec_strategy}
+                            product.rec_strategy === 'als_seed_foldin' ? 'Based on your activity' : 'Popular'}
                 </span>
             )}
             {explanation?.reason_text && (
-                <p style={styles.explanationText}>{explanation.reason_text}</p>
+                <details style={styles.explanationText}>
+                    <summary style={{ cursor: 'pointer' }}>Why this pick?</summary>
+                    <p>{explanation.reason_text}</p>
+                    <button className="btn btn-secondary" onClick={async () => {
+                        try {
+                            await axios.post(`${API_URL}/api/interactions`, { product_id: product.product_id, type: 'dismiss' },
+                                { headers: { Authorization: `Bearer ${token}` } });
+                            refresh();
+                        } catch { showToast('Could not save feedback'); }
+                    }}>Not interested</button>
+                </details>
             )}
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                 <Star size={13} fill="#f08804" color="#f08804" />
@@ -310,7 +325,7 @@ const DashProductCard = ({ product, index, addToCart, toggleWishlist, token, sho
                 </Link>
             </div>
             <div style={{ display: 'flex', gap: '6px' }}>
-                <button onClick={() => { addToCart(product.product_id, 1); showToast('Added to cart'); }} className="btn btn-primary" style={{ flex: 1, fontSize: '0.78rem', padding: '6px 10px' }}>
+                <button onClick={async () => { try { await addToCart(product.product_id, 1); showToast('Added to cart'); refresh(); } catch { showToast('Could not add to cart'); } }} className="btn btn-primary" style={{ flex: 1, fontSize: '0.78rem', padding: '6px 10px' }}>
                     <ShoppingCart size={12} /> Cart
                 </button>
                 <button onClick={() => { toggleWishlist(product.product_id); showToast('Wishlist updated'); }} className="btn-icon" style={{ width: '34px', height: '34px' }}>

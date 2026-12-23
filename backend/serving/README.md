@@ -1,13 +1,13 @@
 # Deploying the trained recommender
 
 From backend, run `python -m ml.export_serving` after training and evaluating
-the model locally. Commit the three generated serving files together. The exporter
+the model locally. Commit the generated serving files and reference snapshot together. The exporter
 requires trusted local artifacts and checks the catalog IDs and evaluation metadata.
 
 The website folds signed-in shoppers' recent product interactions into the trained
 ALS item space. New users get the training popularity order. Product pages use the
-content index. Set ENABLE_RECOMMENDATION_AB_TEST=true to resume the 50/50
-popularity experiment with existing assignments. The legacy LOAD_ML_ON_STARTUP
+content index. Set ENABLE_RECOMMENDATION_AB_TEST=true to start a separate three-arm experiment
+with stable assignments for popularity, weighted ALS and diversified ALS. The legacy LOAD_ML_ON_STARTUP
 flag only controls v1. V2 loads lazily. Check /api/ml/v2/health after deployment.
 
 The numeric demo endpoint uses anonymous training factors. The export omits

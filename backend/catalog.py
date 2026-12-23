@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy.exc import SQLAlchemyError
 
 from database import db, using_postgres
+from monitoring import CACHE
 
 logger = logging.getLogger(__name__)
 
@@ -18,11 +19,35 @@ def bundled_products():
         return {item["product_id"]: item for item in map(json.loads, stream)}
 
 
-def catalog_page(offset, limit, search="", category=""):
+def _filtered(items, search, category, price, rating):
+    def number(value):
+        try:
+            return float(str(value).strip().lstrip("$").replace(",", ""))
+        except ValueError:
+            return 0
+
+    if search:
+        items = [p for p in items if search in (p.get("product_name") or "").lower()]
+    if category:
+        items = [p for p in items if (p.get("category") or "").split("|")[0].strip() == category]
+    if price:
+        items = [p for p in items if 0 < number(p.get("discounted_price")) <= price]
+    if rating:
+        items = [p for p in items if number(p.get("rating")) >= rating]
+    return items
+
+
+@lru_cache(maxsize=96)
+def _bundled_page(offset, limit, search, category, price, rating):
+    items = _filtered(list(bundled_products().values()), search, category, price, rating)
+    return items[offset:offset + limit], len(items)
+
+
+def catalog_page(offset, limit, search="", category="", price=0, rating=0):
     items = None
     try:
         if using_postgres():
-            page = db.catalog_page(offset, limit, search, category)
+            page = db.catalog_page(offset, limit, search, category, price, rating)
             if page is not None:
                 return page
         else:
@@ -30,11 +55,11 @@ def catalog_page(offset, limit, search="", category=""):
     except SQLAlchemyError:
         logger.warning("Product query failed, using bundled storefront")
     if not items:
-        items = list(bundled_products().values())
-    if search:
-        items = [p for p in items if search.lower() in (p.get("product_name") or "").lower()]
-    if category:
-        items = [p for p in items if (p.get("category") or "").split("|")[0].strip() == category]
+        hits = _bundled_page.cache_info().hits
+        page = _bundled_page(offset, limit, search.lower(), category, price, rating)
+        CACHE.labels("catalog", "hit" if _bundled_page.cache_info().hits > hits else "miss").inc()
+        return page
+    items = _filtered(items, search.lower(), category, price, rating)
     return items[offset:offset + limit], len(items)
 
 

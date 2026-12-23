@@ -301,6 +301,7 @@ class RecommenderV2:
         n_pop_candidates: int = 200,
         diversify: bool = False,
         mmr_lambda: float = 0.9,
+        weights=None,
     ) -> list[dict]:
         """
         Recommend for a user who is NOT in the training ID space (e.g. a real app
@@ -316,7 +317,12 @@ class RecommenderV2:
             return self.popularity_items(k)
 
         seed_arr = np.asarray(seed_ids, dtype=np.int32)
-        u = self.als.item_factors[seed_arr].mean(axis=0)
+        vectors = self.als.item_factors[seed_arr]
+        if weights:
+            by_id = {k2i[key]: value for key, value in weights.items() if key in k2i}
+            u = np.average(vectors, axis=0, weights=[by_id.get(i, 1) for i in seed_ids]).astype(np.float32)
+        else:
+            u = vectors.mean(axis=0)
 
         _, cand = self.index_als.search(u, n_candidates)
         candidates = cand[0]

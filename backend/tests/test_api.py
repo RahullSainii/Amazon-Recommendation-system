@@ -39,7 +39,7 @@ def client(tmp_path, monkeypatch):
 
     # Force experiment variant to 'hybrid' so our mocked get_user_recommendations is used
     import api.services as _svc
-    monkeypatch.setattr(_svc, "get_or_assign_experiment", lambda user_id, experiment_key=None: {"variant_key": "hybrid"})
+    monkeypatch.setattr(_svc, "EXPERIMENT_ENABLED", False)
     monkeypatch.setattr(_svc, "get_popularity_recommendations", lambda num_recs=8: [])
     monkeypatch.setattr(
         rec_system,
@@ -226,3 +226,60 @@ def test_serving_recommendations(client, monkeypatch):
     assert all(r["rec_strategy"] == "als_seed_foldin" and r["product_id"] != seed for r in recs)
     similar = client.get(f"/api/products/{seed}/similar").get_json()
     assert similar[0]["rec_strategy"] == "content_similar"
+
+
+def test_weighted_session_and_dismissal():
+    from datetime import datetime, timedelta, timezone
+    from api.services import activity_profile
+    now = datetime.now(timezone.utc)
+    def event(pid, action, days=0):
+        return dict(product_id=pid, action_type=action, timestamp=(now - timedelta(days=days)).isoformat())
+    weights, hidden, recent = activity_profile([
+        event("game", "view"), event("game", "click"), event("cart", "add_to_cart"),
+        event("old", "purchase", 21), event("hidden", "dismiss"), event("hidden", "view")
+    ], now)
+    assert weights == {"cart": 8, "game": 4, "old": .75}
+    assert hidden == {"hidden"} and recent == ["game"]
+
+
+def test_feedback_and_attribution(client):
+    headers = auth_headers(client)
+    assert client.post("/api/interactions", json={"type": "purchase", "product_id": "P001"}, headers=headers).status_code == 400
+    assert client.post("/api/interactions", json={"type": "dismiss", "product_id": "P001"}, headers=headers).status_code == 201
+    assert "P001" not in {p["product_id"] for p in client.get("/api/recommendations", headers=headers).get_json()}
+
+
+def test_metrics_auth(client, monkeypatch):
+    monkeypatch.setenv("METRICS_TOKEN", "test-scrape")
+    assert client.get("/metrics").status_code == 404
+    response = client.get("/metrics", headers={"Authorization": "Bearer test-scrape"})
+    assert response.status_code == 200 and b"shop_model_ready" in response.data
+
+
+def test_filter_limits(client):
+    assert client.get("/api/products?rating=4&price=499").get_json()[0]["product_id"] == "P001"
+    assert client.get("/api/products?rating=5").get_json() == []
+    assert client.get("/api/products?price=400").get_json() == []
+
+
+def test_release_gate():
+    import json
+    from copy import deepcopy
+    from ml.release import SERVING, gate
+    ref = json.loads((SERVING / "reference.json").read_text())
+    current = json.loads((SERVING / "evaluation.json").read_text())
+    assert gate(current, current, ref, ref)["rating_drift"] == 0
+    candidate = deepcopy(current)
+    candidate["models"]["hybrid_als"]["ndcg@10"]["mean"] = 0
+    with pytest.raises(ValueError):
+        gate(candidate, current, ref, ref)
+    with pytest.raises(ValueError):
+        gate(current, current, dict(ref, ratings=[1, 0, 0, 0, 0]), ref)
+
+
+def test_assignment_stable(client, monkeypatch):
+    from api import services
+    monkeypatch.setattr(services, "EXPERIMENT_ENABLED", True)
+    assigned = [services.get_or_assign_experiment(str(i))["variant_key"] for i in range(30)]
+    assert set(assigned) == {"hybrid", "popularity", "diverse"}
+    assert services.get_or_assign_experiment("4")["variant_key"] == assigned[4]

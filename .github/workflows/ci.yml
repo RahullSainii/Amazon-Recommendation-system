@@ -10,12 +10,24 @@ jobs:
   backend:
     name: Backend (pytest)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: fixture
+          POSTGRES_DB: recsys_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
     env:
       APP_ENV: test
       DB_BACKEND: json
+      TEST_DATABASE_URL: postgresql://postgres:fixture@localhost:5432/recsys_test
       LOAD_ML_ON_STARTUP: "false"
       RUN_ML_EVAL_ON_STARTUP: "false"
     steps:
@@ -50,3 +62,5 @@ jobs:
         run: npm ci
       - name: Run tests
         run: npm test -- --watchAll=false --passWithNoTests
+      - name: Build storefront
+        run: npm run build

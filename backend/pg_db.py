@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlunparse
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, create_engine, select, text, func
+from sqlalchemy import DateTime, Index, Integer, String, Text, create_engine, select, text, func, case, Float
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -225,16 +225,23 @@ class PostgresDatabase:
         stmt = stmt.order_by(AppDocument.id.asc())
         return stmt, residual
 
-    def catalog_page(self, offset, limit, search, category):
+    def catalog_page(self, offset, limit, search, category, price=0, rating=0):
         stmt, _ = self._build_select("products", {})
         payload = AppDocument.payload
         if search:
             stmt = stmt.where(payload["product_name"].astext.icontains(search, autoescape=True))
         if category:
             stmt = stmt.where(func.trim(func.split_part(payload["category"].astext, "|", 1)) == category)
+        def number(key):
+            raw = func.replace(func.ltrim(payload[key].astext, "$"), ",", "")
+            return case((raw.op("~")("^[0-9]{1,12}([.][0-9]+)?$"), raw.cast(Float)), else_=0)
+        if price:
+            stmt = stmt.where(number("discounted_price") > 0, number("discounted_price") <= price)
+        if rating:
+            stmt = stmt.where(number("rating") >= rating)
         with self._session() as session:
             total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
-            if not total and (search or category):
+            if not total and (search or category or price or rating):
                 # A filter miss must never cause a switch to the bundled catalog.
                 if session.scalar(select(AppDocument.id).where(AppDocument.collection_name == "products").limit(1)):
                     return [], 0

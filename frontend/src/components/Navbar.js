@@ -16,7 +16,7 @@ const Navbar = () => {
     };
 
     return (
-        <nav style={styles.nav}>
+        <nav className="shop-nav" style={styles.nav}>
             <div style={styles.inner}>
                 <Link to="/" style={styles.logo}>
                     <BrandLogo size="sm" dark />
@@ -30,7 +30,7 @@ const Navbar = () => {
                 <div style={styles.rightSection}>
                     {user ? (
                         <>
-                            <span style={styles.greeting}>
+                            <span className="greeting" style={styles.greeting}>
                                 Hello, <strong>{user.username || 'User'}</strong>
                             </span>
 
@@ -66,7 +66,7 @@ const Navbar = () => {
 };
 
 const NavLink = ({ to, label, icon }) => (
-    <Link to={to} style={styles.navLink}>
+    <Link className={to === '/' ? 'nav-home' : ''} to={to} style={styles.navLink}>
         {icon}
         {label}
     </Link>

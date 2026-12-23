@@ -1,0 +1,52 @@
+name: Validate and train a model candidate
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '30 2 * * 1'
+permissions:
+  contents: read
+concurrency: playshelf-training
+jobs:
+  candidate:
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_RETRAIN == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      EVAL_MAX_USERS: '6000'
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+      - run: pip install -r requirements.txt mlflow-skinny boto3
+      - name: Retrieve the controlled data snapshot
+        env:
+          REVIEWS_URL: ${{ secrets.REVIEWS_URL }}
+          METADATA_URL: ${{ secrets.METADATA_URL }}
+        run: |
+          curl --fail --silent --show-error --proto '=https' "$REVIEWS_URL" -o data/reviews_5core.csv
+          curl --fail --silent --show-error --proto '=https' "$METADATA_URL" -o data/meta.jsonl
+          python -m ml.release validate
+      - run: python -m ml.train --rebuild-dataset
+      - run: python -m ml.evaluate
+      - name: Gate candidate and smoke-test inference
+        env:
+          MLFLOW_TRACKING_URI: ${{ secrets.MLFLOW_TRACKING_URI }}
+          MLFLOW_TRACKING_TOKEN: ${{ secrets.MLFLOW_TRACKING_TOKEN }}
+          MODEL_BUCKET: ${{ vars.MODEL_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MODEL_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MODEL_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ vars.MODEL_REGION }}
+        run: python -m ml.release stage
+      - run: python -m pytest -q
+      - uses: actions/upload-artifact@v4
+        with:
+          name: serving-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: backend/serving/
+          retention-days: 60

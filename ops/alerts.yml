@@ -1,0 +1,12 @@
+groups:
+  - name: playshelf
+    rules:
+      - alert: RecommendationServiceUnavailable
+        expr: up{job="playshelf"} == 0 or shop_model_ready == 0
+        for: 3m
+      - alert: StorefrontHighErrorRate
+        expr: sum(rate(shop_http_seconds_count{status=~"5.."}[5m])) / sum(rate(shop_http_seconds_count[5m])) > 0.01
+        for: 5m
+      - alert: SlowRecommendations
+        expr: histogram_quantile(0.95, sum by(le) (rate(shop_http_seconds_bucket{route="/api/recommendations"}[5m]))) > 0.3
+        for: 5m

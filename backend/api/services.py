@@ -3,15 +3,18 @@ import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from catalog import bundled_products
 from database import db
+from monitoring import INFERENCE, EVENTS, COVERAGE
 from ml_model import rec_system
 from redis_client import cache_get_json, cache_set_json, increment_counter, redis_client
 
 from .utils import get_or_create_doc, hydrate_cart_items, now_iso, sanitize_string
 
 
-DEFAULT_EXPERIMENT_KEY = "recommendation_strategy_v1"
-DEFAULT_EXPERIMENT_VARIANTS = ("hybrid", "popularity")
+EXPERIMENT_ENABLED = os.getenv("ENABLE_RECOMMENDATION_AB_TEST", "false").lower() == "true"
+DEFAULT_EXPERIMENT_KEY = "recommendation_strategy_v2" if EXPERIMENT_ENABLED else "personalized_v2"
+DEFAULT_EXPERIMENT_VARIANTS = ("hybrid", "popularity", "diverse")
 
 
 def initialize_user_state(user_id):
@@ -45,6 +48,15 @@ def log_interaction(user_id, product_id, action_type):
         },
     )
     _increment_event_counters(sanitize_string(action_type, 30), timestamp)
+    if action_type in ("click", "purchase", "add_to_cart", "dismiss"):
+        history = db.find("recommendation_history", {"user_id": user_id})
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        for entry in reversed(history):
+            if entry.get("timestamp", "") < cutoff:
+                break
+            if product_id in entry.get("product_ids", []) and entry.get("experiment_key") == DEFAULT_EXPERIMENT_KEY:
+                track_experiment_event(DEFAULT_EXPERIMENT_KEY, entry["experiment_variant"], action_type)
+                break
 
 
 def create_order(user_id, address, payment_method):
@@ -78,14 +90,14 @@ def _stable_bucket(value):
 
 
 def get_or_assign_experiment(user_id, experiment_key=DEFAULT_EXPERIMENT_KEY):
-    if os.getenv("ENABLE_RECOMMENDATION_AB_TEST", "false").lower() != "true":
+    if not EXPERIMENT_ENABLED:
         return {"experiment_key": experiment_key, "variant_key": "hybrid"}
     existing = db.find_one("user_experiment_assignments", {"user_id": user_id, "experiment_key": experiment_key})
     if existing:
         return existing
 
-    bucket = _stable_bucket(f"{experiment_key}:{user_id}") % 100
-    variant = DEFAULT_EXPERIMENT_VARIANTS[0] if bucket < 50 else DEFAULT_EXPERIMENT_VARIANTS[1]
+    bucket = _stable_bucket(f"{experiment_key}:{user_id}") % len(DEFAULT_EXPERIMENT_VARIANTS)
+    variant = DEFAULT_EXPERIMENT_VARIANTS[bucket]
     assignment = {
         "assignment_id": str(uuid.uuid4()),
         "user_id": user_id,
@@ -97,39 +109,42 @@ def get_or_assign_experiment(user_id, experiment_key=DEFAULT_EXPERIMENT_KEY):
     return assignment
 
 
+def activity_profile(events, now=None, limit=20):
+    """Half-life of seven days, with a boost for the last 30 minutes."""
+    now = now or datetime.now(timezone.utc)
+    strength = {"purchase": 6, "add_to_cart": 4, "click": 2, "view": 1}
+    scores, hidden, recent = {}, set(), []
+    for event in sorted(events, key=lambda e: e.get("timestamp") or "", reverse=True):
+        pid, action = event.get("product_id"), event.get("action_type")
+        if not pid:
+            continue
+        if action == "dismiss":
+            hidden.add(pid)
+            continue
+        if action not in strength:
+            continue
+        try:
+            when = datetime.fromisoformat(event["timestamp"].replace("Z", "+00:00"))
+            age = max(0, (now - when.astimezone(timezone.utc)).total_seconds())
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if action == "view" and pid not in recent and len(recent) < 30:
+            recent.append(pid)
+        # Cap repeated clicks on one product at its strongest signal.
+        weight = strength[action] * 2 ** (-age / 604800) * (2 if age <= 1800 else 1)
+        if weight > 0.001:
+            scores[pid] = max(scores.get(pid, 0), weight)
+    ordered = sorted(scores, key=scores.get, reverse=True)
+    seeds = [pid for pid in ordered if pid not in hidden][:limit]
+    return {pid: scores[pid] for pid in seeds}, hidden, [pid for pid in recent if pid not in hidden]
+
+
+def user_profile(user_id):
+    return activity_profile(db.find("interactions", {"user_id": user_id}))
+
+
 def get_user_seed_product_ids(user_id, limit=20):
-    """
-    Return the product_ids a user has recently interacted with in-app.
-
-    These live-catalog interactions (view / add_to_cart / purchase) are used as
-    seeds for content-based personalization, so real users get recommendations
-    based on their own behavior rather than a pure popularity baseline.
-    Stronger signals (purchase > add_to_cart > click > view) are ordered first,
-    then by recency.
-    """
-    interactions = db.find("interactions", {"user_id": user_id})
-    if not interactions:
-        return []
-
-    action_weight = {"purchase": 4, "add_to_cart": 3, "click": 2, "view": 1}
-    interactions.sort(
-        key=lambda i: (
-            action_weight.get(i.get("action_type", "view"), 1),
-            i.get("timestamp", ""),
-        ),
-        reverse=True,
-    )
-
-    seen = set()
-    ordered = []
-    for interaction in interactions:
-        pid = interaction.get("product_id")
-        if pid and pid not in seen:
-            seen.add(pid)
-            ordered.append(pid)
-        if len(ordered) >= limit:
-            break
-    return ordered
+    return list(user_profile(user_id)[0])[:limit]
 
 
 def get_popularity_recommendations(num_recs=8):
@@ -151,7 +166,6 @@ def _v2():
 def _hydrate_v2_recs(v2_recs):
     """Map v2 recommendation dicts (keyed by item_key) into the storefront
     product shape the frontend expects, enriching from the catalog when present."""
-    from catalog import bundled_products
     catalog = bundled_products()
 
     hydrated = []
@@ -179,13 +193,16 @@ def _hydrate_v2_recs(v2_recs):
     return hydrated
 
 
-def get_v2_recommendations(user_id, num_recs=8):
+def get_v2_recommendations(user_id, num_recs=8, *, profile=None, diversify=False):
     """Personalized v2 recommendations for a real app user via ALS seed fold-in."""
     recommender = _v2()
     if recommender is None:
         return []
-    seeds = get_user_seed_product_ids(user_id)
-    v2_recs = recommender.recommend_for_seeds(seeds, k=num_recs)
+    weights, hidden, _ = profile or user_profile(user_id)
+    with INFERENCE.time():
+        v2_recs = recommender.recommend_for_seeds(list(weights), weights=weights,
+                                                   diversify=diversify, k=num_recs)
+    v2_recs = [rec for rec in v2_recs if rec["item_key"] not in hidden]
     return _hydrate_v2_recs(v2_recs)
 
 
@@ -253,11 +270,16 @@ def _increment_event_counters(event_type, timestamp=None, amount=1):
 def track_recommendation_impressions(experiment_key, variant, recommendations):
     today = datetime.now(timezone.utc).date().isoformat()
     increment_counter(f"metrics:impressions:{today}", len(recommendations))
-    increment_counter(f"exp:{experiment_key}:{variant}:impression", len(recommendations))
+    track_experiment_event(experiment_key, variant, "impression", len(recommendations))
+    if redis_client is not None and recommendations:
+        redis_client.pfadd(f"exp:{experiment_key}:{variant}:products", *[r["product_id"] for r in recommendations])
+        increment_counter(f"exp:{experiment_key}:{variant}:lists")
+        increment_counter(f"exp:{experiment_key}:{variant}:categories", len({r.get("category") for r in recommendations}))
 
 
 def track_experiment_event(experiment_key, variant, event_type, amount=1):
-    increment_counter(f"exp:{experiment_key}:{variant}:{sanitize_string(event_type, 30).lower()}", amount)
+    EVENTS.labels(variant, event_type).inc(amount)
+    increment_counter(f"exp:{experiment_key}:{variant}:{event_type}", amount)
 
 
 def get_analytics_summary(days=7):
@@ -291,11 +313,19 @@ def get_analytics_summary(days=7):
 
 
 def get_experiment_summary(experiment_key=DEFAULT_EXPERIMENT_KEY):
-    summary = {"experiment_key": experiment_key, "variants": []}
-    for variant in DEFAULT_EXPERIMENT_VARIANTS:
+    summary = {"experiment_key": experiment_key, "variants": [], "enabled": EXPERIMENT_ENABLED,
+               "persistent": redis_client is not None}
+    for variant in DEFAULT_EXPERIMENT_VARIANTS if EXPERIMENT_ENABLED else ("hybrid",):
         impressions = int(redis_client.get(f"exp:{experiment_key}:{variant}:impression") or 0) if redis_client else 0
         clicks = int(redis_client.get(f"exp:{experiment_key}:{variant}:click") or 0) if redis_client else 0
         purchases = int(redis_client.get(f"exp:{experiment_key}:{variant}:purchase") or 0) if redis_client else 0
+        prefix = f"exp:{experiment_key}:{variant}"
+        carts = int(redis_client.get(prefix + ":add_to_cart") or 0) if redis_client else 0
+        lists = int(redis_client.get(prefix + ":lists") or 0) if redis_client else 0
+        categories = int(redis_client.get(prefix + ":categories") or 0) if redis_client else 0
+        products = (redis_client.pfcount(prefix + ":products") or 0) if redis_client else 0
+        if redis_client:
+            COVERAGE.labels(variant).set(min(1, products / len(bundled_products())))
         ctr = round((clicks / impressions) * 100, 2) if impressions else 0.0
         conversion_rate = round((purchases / clicks) * 100, 2) if clicks else 0.0
         summary["variants"].append(
@@ -303,6 +333,9 @@ def get_experiment_summary(experiment_key=DEFAULT_EXPERIMENT_KEY):
                 "variant_key": variant,
                 "impressions": impressions,
                 "clicks": clicks,
+                "cart_rate": round(100 * carts / impressions, 2) if impressions else 0,
+                "categories_per_list": round(categories / lists, 2) if lists else 0,
+                "unique_products_estimate": products,
                 "purchases": purchases,
                 "ctr": ctr,
                 "conversion_rate": conversion_rate,

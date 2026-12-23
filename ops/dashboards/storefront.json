@@ -1,0 +1,178 @@
+{
+  "title": "PlayShelf operations",
+  "uid": "playshelf",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Requests / second",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_http_seconds_count[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "HTTP P95 by route (s)",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le, route) (rate(shop_http_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Inference P95 (s)",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by(le) (rate(shop_inference_seconds_bucket[5m])))"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Resident memory (bytes)",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "CPU cores",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total[5m])"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Model loaded",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 16
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "shop_model_ready"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Attributed click rate",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(variant) (rate(shop_events_total{action=\"click\"}[15m])) / sum by(variant) (rate(shop_events_total{action=\"impression\"}[15m]))"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Cache hit ratio",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 24
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by(layer) (rate(shop_cache_total{result=\"hit\"}[5m])) / sum by(layer) (rate(shop_cache_total[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "HTTP errors / second",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 0,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(shop_http_seconds_count{status=~\"5..\"}[5m]))"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Coverage (approximate fraction)",
+      "type": "timeseries",
+      "gridPos": {
+        "w": 12,
+        "h": 8,
+        "x": 12,
+        "y": 32
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "shop_coverage"
+        }
+      ]
+    }
+  ]
+}

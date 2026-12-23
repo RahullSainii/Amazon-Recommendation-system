@@ -7,6 +7,7 @@ from routes import api_bp
 from ml_model import rec_system
 from config import Config
 from extensions import limiter
+from monitoring import instrument
 from observability import configure_logging, init_observability
 from database import bootstrap_postgres_from_json, db, using_postgres
 from pg_db import db as postgres_db
@@ -61,6 +62,7 @@ def create_app():
 
     # Structured logging, request IDs, latency, and JSON error handling.
     init_observability(app)
+    instrument(app)
 
     @app.get("/")
     def index():

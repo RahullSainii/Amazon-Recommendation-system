@@ -15,21 +15,14 @@ const ProductImage = ({
   height = 180,
   imageStyle = {},
   fallbackLabel = 'Image unavailable',
-  timeoutMs = 8000,
+
 }) => {
   const src = normalizeAmazonImage(rawSrc);
   const [status, setStatus] = useState(src ? 'loading' : 'error');
 
   useEffect(() => {
     setStatus(src ? 'loading' : 'error');
-    if (!src) return undefined;
-
-    const timer = window.setTimeout(() => {
-      setStatus((current) => (current === 'loading' ? 'error' : current));
-    }, timeoutMs);
-
-    return () => window.clearTimeout(timer);
-  }, [src, timeoutMs]);
+  }, [src]);
 
   const showFallback = status === 'error';
 

@@ -196,4 +196,15 @@ describe('Frontend App Tests', () => {
       expect(screen.getByText('TestUser')).toBeInTheDocument();
     });
   });
+  test('Catalog sends a rating filter and keeps comparison selections', async () => {
+    axios.get.mockResolvedValue({ data: { items: mockProducts, total: 2 } });
+    render(<MemoryRouter><Home /></MemoryRouter>);
+    const checks = await screen.findAllByRole('checkbox');
+    await userEvent.click(checks[0]);
+    await userEvent.click(checks[1]);
+    expect(screen.getByRole('button', {name: /Compare .2.3/})).toBeEnabled();
+    await userEvent.selectOptions(screen.getByLabelText('Minimum rating'), '4');
+    await waitFor(() => expect(axios.get).toHaveBeenLastCalledWith(expect.any(String),
+      expect.objectContaining({params: expect.objectContaining({rating: '4', offset: 0})})));
+  });
 });

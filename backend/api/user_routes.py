@@ -10,7 +10,6 @@ from .services import (
     DEFAULT_EXPERIMENT_KEY,
     build_recommendation_explanation,
     log_interaction,
-    track_experiment_event,
 )
 from .utils import get_or_create_doc, now_iso, sanitize_string
 from .validators import bounded_int_arg, error_response, json_body
@@ -48,17 +47,16 @@ def get_recommendations():
     assignment = services.get_or_assign_experiment(request.user_id)
     variant = assignment.get("variant_key", "hybrid")
     # Live ALS depends on recent interactions. Cache only the popularity control.
-    cached = services.get_cached_recommendations(request.user_id, variant, limit) if variant == "popularity" else None
-    if cached:
-        services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, cached)
-        return jsonify(cached), 200
-
+    profile = services.user_profile(request.user_id)
+    cached = services.get_cached_recommendations("control", variant, limit) if variant == "popularity" else None
     if variant == "popularity":
-        recs = services.get_v2_popularity(limit * 3) or services.get_popularity_recommendations(limit * 3)
+        recs = cached or services.get_v2_popularity(limit * 3) or services.get_popularity_recommendations(limit * 3)
+        if recs and not cached:
+            services.cache_recommendations("control", variant, limit, recs)
     else:
         # Serve the v2 recommender (ALS) using the user's logged interactions as
         # seeds. Fall back to the v1 content model if v2 artefacts are unavailable.
-        recs = services.get_v2_recommendations(request.user_id, limit * 3)
+        recs = services.get_v2_recommendations(request.user_id, limit * 3, profile=profile, diversify=variant == "diverse")
         if not recs:
             seed_product_ids = services.get_user_seed_product_ids(request.user_id)
             recs = rec_system.get_user_recommendations(
@@ -74,7 +72,7 @@ def get_recommendations():
         ]
         recs = filtered or recs
 
-    recs = recs[:limit]
+    recs = [rec for rec in recs if rec.get("product_id") not in profile[1]][:limit]
     for rec in recs:
         rec["experiment_variant"] = variant
         rec["recommendation_explanation"] = build_recommendation_explanation(
@@ -88,6 +86,7 @@ def get_recommendations():
             {
                 "user_id": request.user_id,
                 "product_ids": [rec.get("product_id") for rec in recs if rec.get("product_id")],
+                "experiment_key": DEFAULT_EXPERIMENT_KEY,
                 "strategy": recs[0].get("rec_strategy", "unknown"),
                 "experiment_variant": variant,
                 "explanations": [rec.get("recommendation_explanation") for rec in recs],
@@ -95,8 +94,6 @@ def get_recommendations():
             },
         )
         services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, recs)
-        if variant == "popularity":
-            services.cache_recommendations(request.user_id, variant, limit, recs)
 
     return jsonify(recs), 200
 
@@ -109,10 +106,9 @@ def record_interaction():
     if not product_id:
         return error_response("product_id is required")
     action_type = sanitize_string(data.get("type", "view"), 30)
+    if action_type not in ("view", "click", "dismiss") or not isinstance(product_id, str):
+        return error_response("Invalid interaction")
     log_interaction(request.user_id, product_id, action_type)
-    variant = sanitize_string(data.get("experiment_variant") or "", 30)
-    if variant:
-        track_experiment_event(DEFAULT_EXPERIMENT_KEY, variant, action_type)
     return jsonify({"message": "Interaction logged"}), 201
 
 
@@ -128,3 +124,12 @@ def analytics_summary():
     }
     payload["experiment_summary"] = services.get_experiment_summary(DEFAULT_EXPERIMENT_KEY)
     return jsonify(payload), 200
+
+
+@api_bp.route("/recent", methods=["GET"])
+@token_required
+def recent_products():
+    from catalog import bundled_products
+    catalog = bundled_products()
+    ids = services.user_profile(request.user_id)[2]
+    return jsonify([catalog[pid] for pid in ids if pid in catalog][:10])

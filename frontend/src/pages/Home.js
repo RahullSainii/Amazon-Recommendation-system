@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { Link, useNavigate } from 'react-router-dom';
-import { Heart, Star, ShoppingCart, Sparkles, TrendingUp, Zap } from 'lucide-react';
+import { Heart, Star, ShoppingCart, Sparkles } from 'lucide-react';
 import SearchBar from '../components/SearchBar';
 import { useAuth } from '../context/AuthContext';
 import { useShop } from '../context/ShopContext';
 import API_URL from '../lib/apiBase';
+import { Compare, Discovery } from '../components/Discovery';
 import ProductImage from '../components/ProductImage';
 
 const PAGE_SIZE = 40;
@@ -15,6 +16,10 @@ const Home = () => {
     const { user } = useAuth();
     const { addToCart, toggleWishlist } = useShop();
     const [products, setProducts] = useState([]);
+    const [price, setPrice] = useState('');
+    const [rating, setRating] = useState('');
+    const [compare, setCompare] = useState([]);
+    const [revision, refresh] = useState(0);
     const [total, setTotal] = useState(0);
     const [catalogSize, setCatalogSize] = useState(null);
     const [categories, setCategories] = useState(['All']);
@@ -34,7 +39,7 @@ const Home = () => {
             try {
                 const { data } = await axios.get(`${API_URL}/api/products`, {
                     params: {
-                        limit: PAGE_SIZE, offset: page * PAGE_SIZE, paginate: 1,
+                        limit: PAGE_SIZE, price, rating, offset: page * PAGE_SIZE, paginate: 1,
                         q: query.trim(), category: activeCategory === 'All' ? '' : activeCategory,
                     },
                     signal: controller.signal,
@@ -45,12 +50,12 @@ const Home = () => {
                 const items = Array.isArray(data) ? data : data.items;
                 const count = Array.isArray(data) ? items.length : data.total;
                 if (!Array.isArray(items) || !Number.isInteger(count) ||
-                    (!items.length && !query.trim() && activeCategory === 'All')) {
+                    (!items.length && !query.trim() && !price && !rating && activeCategory === 'All')) {
                     throw new Error('Catalog unavailable');
                 }
                 setProducts(items);
                 setTotal(count);
-                if (!query.trim() && activeCategory === 'All' && page === 0) {
+                if (!query.trim() && !price && !rating && activeCategory === 'All' && page === 0) {
                     setCatalogSize(count);
                     const names = items.map(p => (p.category || '').split('|')[0].trim());
                     setCategories([...new Set(['All', ...names.filter(Boolean)])].slice(0, 8));
@@ -65,7 +70,7 @@ const Home = () => {
             clearTimeout(timer);
             controller.abort();
         };
-    }, [page, query, activeCategory, attempt]);
+    }, [page, query, activeCategory, attempt, price, rating]);
 
     const handleSearch = (value) => {
         setQuery(value);
@@ -87,6 +92,7 @@ const Home = () => {
         try {
             await addToCart(productId, 1);
             showToast('Added to cart');
+            refresh(n => n + 1);
         } catch {
             showToast('Could not add to cart');
         }
@@ -104,39 +110,46 @@ const Home = () => {
 
     return (
         <div className="container" style={{ paddingTop: '32px', paddingBottom: '48px' }}>
-            {/* Hero Section */}
-            <section style={styles.hero} className="animate-fade-in">
-                <div style={styles.heroContent}>
-                    <span className="badge badge-primary" style={{ marginBottom: '12px' }}>
-                        <Zap size={12} /> ML-Powered Recommendations
-                    </span>
-                    <h1 style={styles.heroTitle}>
-                        Discover Products<br />
-                        <span style={{ color: 'var(--clr-primary-light)' }}>You'll Love</span>
-                    </h1>
-                    <p style={styles.heroSubtitle}>
-                        Personalized recommendations powered by collaborative filtering, content analysis, and machine learning.
-                    </p>
-                    {user ? (
-                        <Link to="/dashboard" className="btn btn-primary" style={{ marginTop: '8px' }}>
-                            <Sparkles size={16} /> View My Recommendations
-                        </Link>
-                    ) : (
-                        <Link to="/signup" className="btn btn-primary" style={{ marginTop: '8px' }}>
-                            Get Started Free
-                        </Link>
-                    )}
+            <section className="store-hero">
+                <div>
+                    <small>GAME ROOM   /   {catalogSize?.toLocaleString() ?? '…'} PRODUCTS</small>
+                    <h1>Find your next<br />favorite game.</h1>
+                    <p>Explore games, consoles and gear. Your picks adapt as you browse.</p>
+                    <Link to={user ? '/dashboard' : '/signup'} className="btn btn-primary">
+                        <Sparkles size={16} /> {user ? 'See my dashboard' : 'Get personalized picks'}
+                    </Link>
                 </div>
-                <div style={styles.heroStats}>
-                    <StatCard icon={<TrendingUp size={20} />} value={catalogSize?.toLocaleString() ?? '…'} label="Products" />
-                    <StatCard icon={<Sparkles size={20} />} value="3" label="ML Models" />
-                    <StatCard icon={<Star size={20} />} value="Hybrid" label="Algorithm" />
-                </div>
+                <svg aria-hidden="true" className="art" viewBox="0 0 420 274">
+                    <defs><linearGradient id="shell" x2="0.3" y2="1">
+                        <stop stopColor="#fff"/><stop offset="1" stopColor="#aca0ee"/>
+                    </linearGradient></defs>
+                    <g transform="rotate(-12 210 130)">
+                        <ellipse cx="210" cy="133" rx="205" ry="89" fill="none" stroke="#c6bafa" opacity=".45"/>
+                        <path d="M130 47 Q76 42 56 121 L40 194 Q36 253 87 231 L145 178 H275 L333 231 Q384 253 380 194 L364 121 Q344 42 290 47Z" fill="#7464b6" stroke="#211940" strokeWidth="5"/>
+                        <path d="M130 38 Q76 33 56 112 L40 185 Q36 244 87 222 L145 169 H275 L333 222 Q384 244 380 185 L364 112 Q344 33 290 38Z" fill="url(#shell)"/>
+                        <path d="M95 102h49m-24-24v49" stroke="#302554" strokeWidth="18" strokeLinecap="round"/>
+                        {[160,260].map(x => <circle key={x} cx={x} cy="144" r="19" fill="#443765" stroke="#8874ce" strokeWidth="6"/>)}
+                        {['#ed7541','#6044bd','#158a89','#ee5678'].map((color,i) => <circle key={color} cx={[278,300,322,300][i]} cy={[103,81,103,125][i]} r="10" fill={color}/>)}
+                        <rect x="183" y="69" width="54" height="9" rx="5" fill="#574488"/>
+                    </g>
+                </svg>
             </section>
+            {user && <Discovery key={revision} />}
+            <Compare items={compare} clear={() => setCompare([])} />
 
             {/* Search & Filters */}
             <div style={styles.searchRow} className="animate-fade-in-up">
                 <SearchBar onSearch={handleSearch} />
+                <div className="filters">
+                    <select aria-label="Maximum price" value={price} onChange={e => { setPrice(e.target.value); setPage(0); }}>
+                        <option value="">All prices</option>
+                        {[10, 25, 50, 100, 250].map(v => <option key={v} value={v}>Up to ${v}</option>)}
+                    </select>
+                    <select aria-label="Minimum rating" value={rating} onChange={e => { setRating(e.target.value); setPage(0); }}>
+                        <option value="">All ratings</option>
+                        {[4, 3, 2].map(v => <option key={v} value={v}>{v} stars &amp; up</option>)}
+                    </select>
+                </div>
                 <div style={styles.categoryRow}>
                     {categories.map(cat => (
                         <button
@@ -164,7 +177,10 @@ const Home = () => {
             </div>
 
             {loading ? (
-                <div className="page-loading" role="status"><div className="spinner" />Loading products...</div>
+                <div role="status">Loading products...
+                    <div className="product-grid">{Array.from({ length: 4 }, (_, i) =>
+                        <div className="skeleton" key={i} style={{ height: 280, borderRadius: 18 }} />)}</div>
+                </div>
             ) : failed ? (
                 <div style={styles.emptyState} role="alert">
                     <p>We couldn’t load the catalog. Please try again.</p>
@@ -179,6 +195,11 @@ const Home = () => {
                                 product={product}
                                 index={i}
                                 onAddToCart={handleAddToCart}
+                                selected={compare.some(p => p.product_id === product.product_id)}
+                                onCompare={checked => {
+                                    if (checked && compare.length >= 3) return showToast('Choose up to three products');
+                                    setCompare(checked ? [...compare, product] : compare.filter(p => p.product_id !== product.product_id));
+                                }}
                                 onWishlist={handleWishlist}
                             />
                         ))}
@@ -206,15 +227,7 @@ const Home = () => {
     );
 };
 
-const StatCard = ({ icon, value, label }) => (
-    <div style={styles.statCard}>
-        <div style={styles.statIcon}>{icon}</div>
-        <div style={styles.statValue}>{value}</div>
-        <div style={styles.statLabel}>{label}</div>
-    </div>
-);
-
-const ProductCard = ({ product, index, onAddToCart, onWishlist }) => {
+const ProductCard = ({ product, index, onAddToCart, onWishlist, selected, onCompare }) => {
     return (
         <div className={`card animate-fade-in-up stagger-${(index % 8) + 1}`} style={styles.productCard}>
             <Link to={`/product/${product.product_id}`} style={{ textDecoration: 'none', color: 'inherit' }}>
@@ -232,7 +245,7 @@ const ProductCard = ({ product, index, onAddToCart, onWishlist }) => {
 
             <div style={styles.priceRow}>
                 <span style={styles.price}>{product.discounted_price}</span>
-                {product.actual_price && (
+                {product.actual_price && product.actual_price !== product.discounted_price && (
                     <span style={styles.originalPrice}>{product.actual_price}</span>
                 )}
                 {product.discount_percentage && (
@@ -242,6 +255,8 @@ const ProductCard = ({ product, index, onAddToCart, onWishlist }) => {
                 )}
             </div>
 
+            <label className="compare-check"><input type="checkbox" checked={selected}
+                onChange={e => onCompare(e.target.checked)} />Compare</label>
             <div style={styles.actionRow}>
                 <button
                     onClick={(e) => { e.preventDefault(); onAddToCart(product.product_id); }}
@@ -264,67 +279,6 @@ const ProductCard = ({ product, index, onAddToCart, onWishlist }) => {
 };
 
 const styles = {
-    hero: {
-        background: 'linear-gradient(135deg, #17132b 0%, #241d43 55%, #322863 100%)',
-        borderRadius: '24px',
-        padding: '48px 40px',
-        marginBottom: '32px',
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        gap: '40px',
-        overflow: 'hidden',
-        position: 'relative',
-    },
-    heroContent: {
-        flex: 1,
-        color: '#fff',
-    },
-    heroTitle: {
-        fontSize: '2.5rem',
-        fontWeight: 900,
-        lineHeight: 1.15,
-        color: '#fff',
-        marginBottom: '12px',
-        letterSpacing: 0,
-    },
-    heroSubtitle: {
-        fontSize: '1rem',
-        color: 'rgba(255,255,255,0.65)',
-        lineHeight: 1.6,
-        maxWidth: '480px',
-    },
-    heroStats: {
-        display: 'flex',
-        gap: '16px',
-        flexShrink: 0,
-    },
-    statCard: {
-        background: 'rgba(255,255,255,0.06)',
-        border: '1px solid rgba(255,255,255,0.08)',
-        borderRadius: '16px',
-        padding: '20px 24px',
-        textAlign: 'center',
-        backdropFilter: 'blur(8px)',
-        minWidth: '100px',
-    },
-    statIcon: {
-        color: '#ff9a76',
-        marginBottom: '8px',
-    },
-    statValue: {
-        fontSize: '1.4rem',
-        fontWeight: 800,
-        color: '#fff',
-    },
-    statLabel: {
-        fontSize: '0.72rem',
-        color: 'rgba(255,255,255,0.5)',
-        textTransform: 'uppercase',
-        letterSpacing: '0.06em',
-        fontWeight: 600,
-        marginTop: '2px',
-    },
     searchRow: {
         marginBottom: '28px',
     },

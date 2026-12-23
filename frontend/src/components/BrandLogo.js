@@ -1,6 +1,6 @@
 import React from 'react';
 
-import { Gamepad2 } from 'lucide-react';
+const LOGO_SRC = '/amazon-brand-logo.webp';
 
 const SIZE_MAP = {
   sm: { frameWidth: 62, frameHeight: 34, imageWidth: 50, titleSize: '1rem', subtitleSize: '0.58rem', gap: 10 },
@@ -32,7 +32,16 @@ const BrandLogo = ({ size = 'md', showWordmark = true, dark = false, align = 'le
           boxShadow: dark ? '0 12px 28px rgba(0,0,0,0.18)' : '0 10px 24px rgba(19,25,33,0.12)',
         }}
       >
-        <Gamepad2 color="#ae9cff" size={sizeStyles.frameHeight * 0.8} />
+        <img
+          src={LOGO_SRC}
+          alt="Amazon"
+          style={{
+            width: sizeStyles.imageWidth,
+            height: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+          }}
+        />
       </div>
       {showWordmark && (
         <div className="wordmark" style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -45,7 +54,7 @@ const BrandLogo = ({ size = 'md', showWordmark = true, dark = false, align = 'le
               lineHeight: 1,
             }}
           >
-            PlayShelf
+            AmazonRecs
           </span>
           <span
             style={{
@@ -57,7 +66,7 @@ const BrandLogo = ({ size = 'md', showWordmark = true, dark = false, align = 'le
               lineHeight: 1.1,
             }}
           >
-            Game discovery
+            Recommender Studio
           </span>
         </div>
       )}

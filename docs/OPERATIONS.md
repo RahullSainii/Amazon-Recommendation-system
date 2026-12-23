@@ -1,4 +1,4 @@
-# PlayShelf operations
+# AmazonRecs operations
 
 ## Request path
 

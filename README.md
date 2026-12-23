@@ -1,10 +1,10 @@
-# PlayShelf · Game recommendations
+# AmazonRecs · Game recommendations
 
 [Live storefront](https://amazon-recommendation-system-j3tl.vercel.app/) · [Walkthrough](docs/walkthrough.mp4) · [Model health](https://amazon-recommendation-system-2.onrender.com/api/ml/v2/health) · [Benchmark](docs/BENCHMARK.md) · [Operations](docs/OPERATIONS.md)
 
-PlayShelf recommends games and accessories from 25,612 Amazon products. Browse by rating or price, compare up to three items, and open a product to explore its nearest neighbors. Sign in to see recent views and personalized picks. On the dashboard, open **Why this pick?** to dismiss an item.
+AmazonRecs recommends games and accessories from 25,612 Amazon products. Browse by rating or price, compare up to three items, and open a product to explore its nearest neighbors. Sign in to see recent views and personalized picks. On the dashboard, open **Why this pick?** to dismiss an item.
 
-![PlayShelf storefront with a new shopper's popular picks](docs/storefront.png)
+![AmazonRecs storefront with a new shopper's popular picks](docs/storefront.png)
 
 ## What the model learned
 

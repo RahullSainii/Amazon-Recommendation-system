@@ -1,5 +1,5 @@
 {
-  "title": "PlayShelf operations",
+  "title": "AmazonRecs operations",
   "uid": "playshelf",
   "schemaVersion": 39,
   "refresh": "30s",

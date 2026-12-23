@@ -24,6 +24,8 @@ with tempfile.TemporaryDirectory() as directory:
 
     @app.get("/<path:route>")
     def spa(route):
+        if route == "amazon-brand-logo.webp":
+            return send_from_directory(build, route)
         return storefront()
 
     app.run(host="127.0.0.1", port=5086, threaded=True, debug=False, use_reloader=False)

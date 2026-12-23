@@ -31,6 +31,7 @@ function App() {
             <main style={{ paddingTop: '8px' }}>
               <Routes>
                 <Route path="/" element={<Home />} />
+                <Route path="/dashboard/:section" element={<Home />} />
                 <Route path="/product/:id" element={<ProductDetails />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/signup" element={<Signup />} />

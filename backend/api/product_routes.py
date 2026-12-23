@@ -1,6 +1,7 @@
 from flask import jsonify, request
 
 from catalog import catalog_page
+from departments import RULES, department_page
 from ml_model import rec_system
 
 from . import api_bp
@@ -13,10 +14,17 @@ from .validators import bounded_int_arg
 def get_products():
     limit = bounded_int_arg("limit", 20, 1, 100)
     offset = bounded_int_arg("offset", 0, 0, 10000000)
-    items, total = catalog_page(offset, limit, request.args.get("q", "").strip()[:500],
-                                request.args.get("category", "").strip()[:500],
-                                bounded_int_arg("price", 0, 0, 100000),
-                                bounded_int_arg("rating", 0, 0, 5))
+    section = request.args.get("section")
+    search = request.args.get("q", "").strip()[:500]
+    price = bounded_int_arg("price", 0, 0, 100000)
+    rating = bounded_int_arg("rating", 0, 0, 5)
+    if section:
+        if section not in RULES:
+            return jsonify(message="Unknown section"), 400
+        items, total = department_page(section, offset, limit, search, price, rating)
+    else:
+        items, total = catalog_page(offset, limit, search,
+                                    request.args.get("category", "").strip()[:500], price, rating)
     if request.args.get("paginate") == "1":
         return jsonify(items=items, total=total)
     return jsonify(items)

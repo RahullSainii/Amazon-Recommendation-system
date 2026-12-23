@@ -1,10 +1,31 @@
-# AmazonRecs · Game recommendations
+# AmazonRecs · Personalized product discovery
 
 [Live storefront](https://amazon-recommendation-system-j3tl.vercel.app/) · [Walkthrough](docs/walkthrough.mp4) · [Model health](https://amazon-recommendation-system-2.onrender.com/api/ml/v2/health) · [Benchmark](docs/BENCHMARK.md) · [Operations](docs/OPERATIONS.md)
 
-AmazonRecs recommends games and accessories from 25,612 Amazon products. Browse by rating or price, compare up to three items, and open a product to explore its nearest neighbors. Sign in to see recent views and personalized picks. On the dashboard, open **Why this pick?** to dismiss an item.
+AmazonRecs helps shoppers explore **25,612 products** and find alternatives based on what they view, save to their cart or purchase. The storefront runs on React and Flask. The recommender uses 64-dimensional ALS factors, FAISS and content embeddings.
 
-![AmazonRecs storefront with a new shopper's popular picks](docs/storefront.png)
+![AmazonRecs home with six shopping sections](docs/storefront.png)
+
+## Explore the dashboard
+
+Choose a section on Home or Dashboard. Each link opens a dedicated page with search, price and rating filters, pagination and side-by-side comparison for up to three products. Anyone can browse. Sign in and view an item to start receiving personalized picks.
+
+| Section | Examples |
+|---|---|
+| [Computers](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/computers) | Keyboards, mice and laptop accessories |
+| [Audio](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/audio) | Headphones, earbuds and microphones |
+| [Mobile](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/mobile) | USB-C cables, screen protectors and watch accessories |
+| [Storage](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/storage) | Hard drives, flash drives and memory cards |
+| [Charging](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/charging) | Cables, power adapters and charging docks |
+| [Games](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/games) | Games, consoles and platform accessories |
+
+| Audio catalog | Personalized computer picks |
+|---|---|
+| ![Audio section and filters](docs/audio.png) | ![Computers section with ranked items](docs/computers.png) |
+
+New shoppers see frequently reviewed items from different sections. Once a shopper interacts with products, the API scores items inside the selected section. Open **Why this pick?** on the main dashboard to dismiss a recommendation. [Mobile preview](docs/mobile.png)
+
+Sections use product titles and catalog labels from the existing gaming-heavy dataset. Some accessories fit several sections and are assigned to the first matching rule. **All products** retains every original item, including those outside the curated sections.
 
 ## What the model learned
 
@@ -34,7 +55,9 @@ flowchart LR
     Search --> Rank[ALS score and optional MMR]
     Rank --> API
     API --> Content[Content neighbors via FAISS]
-    API --> Cold[Popularity for new users]
+    ALS --> Section[Score selected section]
+    Section --> Rank
+    API --> Cold[Frequently reviewed products by section]
     Prom[Prometheus] --> API
     Grafana --> Prom
 ```
@@ -73,6 +96,8 @@ Open http://localhost:3000. Set `LOAD_ML_ON_STARTUP=false` in backend/.env to sk
 | Route | Purpose |
 |---|---|
 | GET /api/products?paginate=1&price=50&rating=4 | Filtered results and count |
+| GET /api/products?section=audio&paginate=1 | Section catalog and count |
+| GET /api/recommendations?section=computers | Signed-in recommendations within Computers |
 | GET /api/products/{id}/similar | Content neighbors |
 | GET /api/recommendations | Signed-in shopper recommendations |
 | GET /api/recent | Signed-in shopper history |

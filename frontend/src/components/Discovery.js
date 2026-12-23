@@ -25,18 +25,22 @@ function Shelf({ title, items }) {
     </section>;
 }
 
-export function Discovery() {
+export function Discovery({ section }) {
     const [picks, setPicks] = useState([]);
     const [recent, setRecent] = useState([]);
     useEffect(() => {
         const controller = new AbortController();
-        const options = { signal: controller.signal };
+        const options = { signal: controller.signal, params: { section } };
         api.get('/recommendations?limit=10', options).then(({ data }) => setPicks(data)).catch(() => {});
-        api.get('/recent', options).then(({ data }) => setRecent(data)).catch(() => {});
+        if (!section) api.get('/recent', options).then(({ data }) => setRecent(data)).catch(() => {});
         return () => controller.abort();
-    }, []);
+    }, [section]);
+    if (section) {
+        const ranked = picks.filter(p => p.rec_strategy === 'als_seed_foldin');
+        return <Shelf title="Picked for you in this section" items={ranked} />;
+    }
     return <>
-        <Shelf title={picks[0]?.rec_strategy === 'popularity' ? 'Popular picks' : 'Picked for you'} items={picks} />
+        <Shelf title={['popularity', 'popular_by_section'].includes(picks[0]?.rec_strategy) ? 'Popular picks' : 'Picked for you'} items={picks} />
         <Shelf title="Recently viewed" items={recent} />
     </>;
 }

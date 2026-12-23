@@ -302,6 +302,7 @@ class RecommenderV2:
         diversify: bool = False,
         mmr_lambda: float = 0.9,
         weights=None,
+        allowed_keys=None,
     ) -> list[dict]:
         """
         Recommend for a user who is NOT in the training ID space (e.g. a real app
@@ -324,10 +325,14 @@ class RecommenderV2:
         else:
             u = vectors.mean(axis=0)
 
-        _, cand = self.index_als.search(u, n_candidates)
-        candidates = cand[0]
-        if n_pop_candidates > 0 and self._popularity_order is not None:
-            candidates = np.union1d(candidates, self._popularity_order[:n_pop_candidates])
+        if allowed_keys is not None:
+            # Score the section directly so smaller collections can fill a page.
+            candidates = np.asarray([k2i[key] for key in allowed_keys if key in k2i], dtype=np.int32)
+        else:
+            _, cand = self.index_als.search(u, n_candidates)
+            candidates = cand[0]
+            if n_pop_candidates > 0 and self._popularity_order is not None:
+                candidates = np.union1d(candidates, self._popularity_order[:n_pop_candidates])
         candidates = np.setdiff1d(candidates, seed_arr, assume_unique=False)
         if len(candidates) == 0:
             return self.popularity_items(k)

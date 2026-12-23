@@ -24,7 +24,14 @@ with sync_playwright() as pw:
     page.locator(".strip a").first.wait_for()
     page.wait_for_timeout(1800)
     page.screenshot(path=out / "storefront.png")
-    page.locator(".strip a").first.click()
+    page.get_by_role("link", name="Audio", exact=True).click()
+    page.wait_for_url("**/dashboard/audio")
+    page.locator(".product-grid a").first.wait_for()
+    page.mouse.move(10, 10)
+    page.wait_for_function("() => [...document.querySelectorAll('.product-grid img')].slice(0,4).every(img=>img.naturalWidth>0)")
+    page.wait_for_timeout(900)
+    page.screenshot(path=out / "audio.png")
+    page.locator(".product-grid a").first.click()
     page.wait_for_url("**/product/*")
     page.wait_for_timeout(2400)
     page.screenshot(path=tmp / "item.png")
@@ -41,7 +48,11 @@ with sync_playwright() as pw:
         page.get_by_text("Not interested").first.click()
     page.wait_for_timeout(500)
     assert prev not in page.locator(".product-grid").first.locator("a").evaluate_all("a=>a.map(x=>x.getAttribute('href'))")
-    page.goto(base, wait_until="domcontentloaded")
+    page.get_by_role("link", name="Computers", exact=True).click()
+    page.wait_for_url("**/dashboard/computers")
+    page.get_by_text("Picked for you in this section").wait_for()
+    page.wait_for_timeout(1200)
+    page.screenshot(path=out / "computers.png")
     page.get_by_label("Minimum rating").select_option("4")
     page.get_by_label("Maximum price").select_option("50")
     page.wait_for_timeout(1100)
@@ -54,13 +65,15 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape")
     page.set_viewport_size({"width": 390, "height": 844})
     page.evaluate("window.scrollTo({top:0,behavior:'instant'})")
-    page.wait_for_timeout(600)
-    page.screenshot(path=tmp / "mobile.png")
+    page.get_by_role("link", name="Mobile", exact=True).click()
+    page.get_by_text("Picked for you in this section").wait_for()
+    page.wait_for_timeout(1800)
+    page.screenshot(path=out / "mobile.png")
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not errors, errors
     browser.close()
 
-frames = [out / "storefront.png", tmp / "item.png", out / "dashboard.png", tmp / "picks.png", tmp / "compare.png"]
+frames = [out / "storefront.png", out / "audio.png", out / "dashboard.png", tmp / "picks.png", out / "computers.png", tmp / "compare.png"]
 with (tmp / "frames.txt").open("w") as stream:
     for frame in frames:
         stream.write(f"file '{frame.resolve().as_posix()}'\nduration 3\n")

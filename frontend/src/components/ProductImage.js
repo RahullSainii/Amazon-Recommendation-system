@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ImageOff } from 'lucide-react';
 
 // Amazon's regionalized "/images/W/WEBP_<token>/images/..." URLs frequently fail
@@ -9,20 +9,13 @@ export const normalizeAmazonImage = (url) => {
   return url.replace(/\/images\/W\/[^/]+\/images\//, '/images/');
 };
 
-const ProductImage = ({
-  src: rawSrc,
-  alt,
-  height = 180,
-  imageStyle = {},
-  fallbackLabel = 'Image unavailable',
+const ProductImage = ({ src, ...props }) => {
+  const url = normalizeAmazonImage(src);
+  return <ImageFrame key={url} src={url} {...props} />;
+};
 
-}) => {
-  const src = normalizeAmazonImage(rawSrc);
+const ImageFrame = ({ src, alt, height = 180, imageStyle = {}, fallbackLabel = 'Image unavailable' }) => {
   const [status, setStatus] = useState(src ? 'loading' : 'error');
-
-  useEffect(() => {
-    setStatus(src ? 'loading' : 'error');
-  }, [src]);
 
   const showFallback = status === 'error';
 

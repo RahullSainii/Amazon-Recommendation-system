@@ -2,6 +2,7 @@ from flask import jsonify, request
 
 from auth import token_required
 from database import db
+from departments import RULES, mixed_picks, department_ids
 from ml_model import rec_system
 
 from . import api_bp
@@ -44,6 +45,9 @@ def update_preferences():
 @token_required
 def get_recommendations():
     limit = bounded_int_arg("limit", 8, 1, 50)
+    section = request.args.get("section")
+    if section and section not in RULES:
+        return error_response("Unknown section")
     assignment = services.get_or_assign_experiment(request.user_id)
     variant = assignment.get("variant_key", "hybrid")
     # Live ALS depends on recent interactions. Cache only the popularity control.
@@ -56,7 +60,10 @@ def get_recommendations():
     else:
         # Serve the v2 recommender (ALS) using the user's logged interactions as
         # seeds. Fall back to the v1 content model if v2 artefacts are unavailable.
-        recs = services.get_v2_recommendations(request.user_id, limit * 3, profile=profile, diversify=variant == "diverse")
+        recs = services.get_v2_recommendations(
+            request.user_id, limit * 3, profile=profile, diversify=variant == "diverse",
+            allowed_keys=department_ids(section) if section else None,
+        )
         if not recs:
             seed_product_ids = services.get_user_seed_product_ids(request.user_id)
             recs = rec_system.get_user_recommendations(
@@ -65,7 +72,14 @@ def get_recommendations():
 
     prefs = db.find_one("preferences", {"user_id": request.user_id}) or {}
     preferred_categories = [str(cat).lower() for cat in prefs.get("categories", []) if cat]
-    if preferred_categories:
+    if section:
+        allowed = department_ids(section)
+        recs = [rec for rec in recs if rec["product_id"] in allowed and rec["product_id"] not in profile[1]]
+        recs += mixed_picks(limit, profile[1] | set(profile[0]) | {rec["product_id"] for rec in recs}, [section])
+    elif (not profile[0] and variant != "popularity" and recs
+          and recs[0].get("rec_strategy") == "popularity"):
+        recs = mixed_picks(limit, profile[1], preferred_categories)
+    elif preferred_categories:
         filtered = [
             rec for rec in recs
             if any(cat in str(rec.get("category", "")).lower() for cat in preferred_categories)

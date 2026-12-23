@@ -218,12 +218,16 @@ def test_serving_recommendations(client, monkeypatch):
     headers = auth_headers(client)
     url = "/api/recommendations?limit=8"
     cold = client.get(url, headers=headers).get_json()
-    assert cold[0]["rec_strategy"] == "popularity"
+    assert cold[0]["rec_strategy"] == "popular_by_section"
     seed = cold[0]["product_id"]
     assert client.post("/api/interactions", headers=headers, json={"product_id": seed}).status_code == 201
     recs = client.get(url, headers=headers).get_json()
     assert len(recs) == 8
     assert all(r["rec_strategy"] == "als_seed_foldin" and r["product_id"] != seed for r in recs)
+    from departments import department_ids
+    audio = client.get("/api/recommendations?section=audio&limit=8", headers=headers).get_json()
+    assert len(audio) == 8
+    assert all(r["product_id"] in department_ids("audio") and r["rec_strategy"] == "als_seed_foldin" for r in audio)
     similar = client.get(f"/api/products/{seed}/similar").get_json()
     assert similar[0]["rec_strategy"] == "content_similar"
 
@@ -283,3 +287,16 @@ def test_assignment_stable(client, monkeypatch):
     assigned = [services.get_or_assign_experiment(str(i))["variant_key"] for i in range(30)]
     assert set(assigned) == {"hybrid", "popularity", "diverse"}
     assert services.get_or_assign_experiment("4")["variant_key"] == assigned[4]
+
+
+def test_section_pages_and_recommendations(client):
+    from departments import RULES, department_ids
+    headers = auth_headers(client)
+    for key in RULES:
+        result = client.get(f"/api/products?section={key}&paginate=1&limit=4").get_json()
+        assert result["total"] == len(department_ids(key)) > 4
+        assert len(result["items"]) == 4
+        picks = client.get(f"/api/recommendations?section={key}", headers=headers).get_json()
+        assert len(picks) == 8 and all(p["product_id"] in department_ids(key) for p in picks)
+    assert client.get("/api/products?section=unknown").status_code == 400
+    assert client.get("/api/products?section=audio&q=unmatched_123").get_json() == []

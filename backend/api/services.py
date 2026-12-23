@@ -193,7 +193,7 @@ def _hydrate_v2_recs(v2_recs):
     return hydrated
 
 
-def get_v2_recommendations(user_id, num_recs=8, *, profile=None, diversify=False):
+def get_v2_recommendations(user_id, num_recs=8, *, profile=None, diversify=False, allowed_keys=None):
     """Personalized v2 recommendations for a real app user via ALS seed fold-in."""
     recommender = _v2()
     if recommender is None:
@@ -201,7 +201,7 @@ def get_v2_recommendations(user_id, num_recs=8, *, profile=None, diversify=False
     weights, hidden, _ = profile or user_profile(user_id)
     with INFERENCE.time():
         v2_recs = recommender.recommend_for_seeds(list(weights), weights=weights,
-                                                   diversify=diversify, k=num_recs)
+                                                   diversify=diversify, k=num_recs, allowed_keys=allowed_keys)
     v2_recs = [rec for rec in v2_recs if rec["item_key"] not in hidden]
     return _hydrate_v2_recs(v2_recs)
 
@@ -226,6 +226,9 @@ def build_recommendation_explanation(rec, user_id=None, preferred_categories=Non
     if strategy in ("hybrid_cf_popularity", "als_seed_foldin", "als_hybrid", "content_similar"):
         reason_type = "because_you_viewed"
         reason_text = f"Based on your activity in {category}."
+    elif strategy == "popular_by_section":
+        reason_type = "popular_in_category"
+        reason_text = "A frequently reviewed pick from this section."
     elif strategy == "content_based_history":
         reason_type = "because_you_viewed"
         reason_text = f"Similar to items you explored in {category}."

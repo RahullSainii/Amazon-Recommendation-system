@@ -4,16 +4,9 @@ import { Sparkles, ArrowRight, SkipForward } from 'lucide-react';
 import BrandLogo from '../components/BrandLogo';
 import api from '../lib/api';
 
-const CATEGORIES = [
-  { name: 'Electronics', emoji: '🔌' },
-  { name: 'Computers', emoji: '💻' },
-  { name: 'Accessories', emoji: '🎧' },
-  { name: 'Home', emoji: '🏠' },
-  { name: 'Kitchen', emoji: '🍳' },
-  { name: 'Fashion', emoji: '👗' },
-  { name: 'Fitness', emoji: '💪' },
-  { name: 'Books', emoji: '📚' },
-];
+import { departments } from '../components/Sections';
+
+const CATEGORIES = departments.map(d => ({ name: d.label, emoji: d.emoji }));
 
 const Onboarding = () => {
   const navigate = useNavigate();

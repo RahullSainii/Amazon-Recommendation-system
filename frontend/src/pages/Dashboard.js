@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { RefreshCcw, Sparkles, Compass, TrendingUp, Activity, Brain, Star, ShoppingCart, Heart, BarChart3, MousePointerClick, ShoppingBag, Eye } from 'lucide-react';
 import { useShop } from '../context/ShopContext';
 import API_URL from '../lib/apiBase';
+import Sections from '../components/Sections';
 import ProductImage from '../components/ProductImage';
 
 const Dashboard = () => {
@@ -54,16 +55,6 @@ const Dashboard = () => {
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
-    const topCategories = useMemo(() => {
-        const source = recommendations.length > 0 ? recommendations : popularProducts;
-        const counts = {};
-        source.forEach((item) => {
-            const category = (item.category || 'General').split('|')[0]?.trim();
-            counts[category] = (counts[category] || 0) + 1;
-        });
-        return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name]) => name);
-    }, [recommendations, popularProducts]);
-
     const recStrategy = recommendations[0]?.rec_strategy;
     const experimentVariant = analytics?.current_experiment?.variant_key || recommendations[0]?.experiment_variant;
 
@@ -97,6 +88,7 @@ const Dashboard = () => {
                         Your personalized feed is powered by{' '}
                         <strong style={{ color: '#fff' }}>
                             {recStrategy === 'als_seed_foldin' ? 'ALS based on your activity' :
+                                recStrategy === 'popular_by_section' ? 'Popular products across your sections' :
                                 recStrategy === 'popularity' ? 'Popular picks for new shoppers' :
                                 recStrategy === 'hybrid_cf_popularity' ? 'Hybrid CF + Popularity' :
                                 recStrategy === 'content_based_history' ? 'Content-Based Filtering' :
@@ -108,11 +100,6 @@ const Dashboard = () => {
                             Active experiment variant: <strong style={{ color: '#fff', textTransform: 'capitalize' }}>{experimentVariant}</strong>
                         </p>
                     )}
-                    <div style={styles.chipRow}>
-                        {topCategories.map(c => (
-                            <span key={c} className="badge badge-primary" style={{ color: "#d3caff", fontSize: '0.7rem' }}>{c}</span>
-                        ))}
-                    </div>
                     <div style={styles.heroActions}>
                         <button onClick={() => fetchData(true)} disabled={refreshing} className="btn btn-secondary" style={{ color: '#211940', background: 'white' }}>
                             <RefreshCcw size={14} className={refreshing ? 'spinning' : ''} />
@@ -126,6 +113,25 @@ const Dashboard = () => {
             </header>
 
             {error && <div style={styles.errorBanner}>{error}</div>}
+
+            <Sections />
+            {/* Recommendations */}
+            <section style={{ marginBottom: '40px' }} className="animate-fade-in-up">
+                <div className="section-header">
+                    <h2><Sparkles size={18} /> Recommended For You</h2>
+                    <span className="count">{recommendations.length} items</span>
+                </div>
+                {recommendations.length > 0 ? (
+                    <div className="product-grid">
+                        {recommendations.map((product, i) => (
+                            <DashProductCard key={product.product_id} product={product} index={i}
+                                addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} refresh={() => fetchData(true)} />
+                        ))}
+                    </div>
+                ) : (
+                    <EmptyRecommendationState />
+                )}
+            </section>
 
             {/* ML Metrics */}
             {mlMetrics && (mlMetrics.n_items || mlMetrics.n_users) && (
@@ -213,24 +219,6 @@ const Dashboard = () => {
                     </div>
                 </section>
             )}
-
-            {/* Recommendations */}
-            <section style={{ marginBottom: '40px' }} className="animate-fade-in-up">
-                <div className="section-header">
-                    <h2><Sparkles size={18} /> Recommended For You</h2>
-                    <span className="count">{recommendations.length} items</span>
-                </div>
-                {recommendations.length > 0 ? (
-                    <div className="product-grid">
-                        {recommendations.map((product, i) => (
-                            <DashProductCard key={product.product_id} product={product} index={i}
-                                addToCart={addToCart} toggleWishlist={toggleWishlist} token={token} showToast={showToast} refresh={() => fetchData(true)} />
-                        ))}
-                    </div>
-                ) : (
-                    <EmptyRecommendationState />
-                )}
-            </section>
 
             {/* Trending */}
             <section className="animate-fade-in-up">
@@ -354,7 +342,6 @@ const styles = {
         letterSpacing: 0,
     },
     heroSub: { color: 'rgba(255,255,255,0.6)', fontSize: '0.95rem', lineHeight: 1.5, marginBottom: '12px' },
-    chipRow: { display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '16px' },
     heroActions: { display: 'flex', gap: '10px' },
     errorBanner: { background: 'var(--clr-danger-bg)', color: 'var(--clr-danger)', padding: '12px 20px', borderRadius: '12px', marginBottom: '20px', fontWeight: 600 },
     emptyState: { textAlign: 'center', padding: '40px 20px' },

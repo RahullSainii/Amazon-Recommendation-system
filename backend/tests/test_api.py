@@ -186,3 +186,20 @@ def test_password_reset_returns_dev_code_when_smtp_unavailable(client, monkeypat
 
     assert response.status_code == 200
     assert payload["reset_code"].isdigit()
+
+
+def test_empty_store_uses_bundled_catalog(client):
+    database_module.db.delete_many("products", {})
+    first = client.get("/api/products?paginate=1&limit=2").get_json()
+    assert first["total"] == 25612
+    second = client.get("/api/products?offset=1&limit=1").get_json()
+    assert second == first["items"][1:]
+    product = second[0]
+    assert client.get("/api/products/" + product["product_id"]).get_json() == product
+    assert not database_module.db.find("products", {})
+
+
+def test_filter_miss_does_not_replace_existing_catalog(client):
+    assert client.get("/api/products?q=absent&paginate=1").get_json() == {"items": [], "total": 0}
+    assert client.get("/api/products?offset=1").get_json() == []
+    assert client.get("/api/products?q=sample&category=Electronics").get_json()[0]["product_id"] == "P001"

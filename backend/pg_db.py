@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timezone
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlunparse
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, create_engine, select, text
+from sqlalchemy import DateTime, Index, Integer, String, Text, create_engine, select, text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -224,6 +224,23 @@ class PostgresDatabase:
             stmt = stmt.where(AppDocument.payload[key].astext == value)
         stmt = stmt.order_by(AppDocument.id.asc())
         return stmt, residual
+
+    def catalog_page(self, offset, limit, search, category):
+        stmt, _ = self._build_select("products", {})
+        payload = AppDocument.payload
+        if search:
+            stmt = stmt.where(payload["product_name"].astext.icontains(search, autoescape=True))
+        if category:
+            stmt = stmt.where(func.trim(func.split_part(payload["category"].astext, "|", 1)) == category)
+        with self._session() as session:
+            total = session.scalar(select(func.count()).select_from(stmt.order_by(None).subquery()))
+            if not total and (search or category):
+                # A filter miss must never cause a switch to the bundled catalog.
+                if session.scalar(select(AppDocument.id).where(AppDocument.collection_name == "products").limit(1)):
+                    return [], 0
+            if not total:
+                return None
+            return [row.payload for row in session.scalars(stmt.offset(offset).limit(limit))], total
 
     def get_collection(self, collection_name):
         return self.find(collection_name)

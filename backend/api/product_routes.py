@@ -1,6 +1,6 @@
-from flask import jsonify
+from flask import jsonify, request
 
-from models import Product
+from catalog import catalog_page
 from ml_model import rec_system
 
 from . import api_bp
@@ -11,7 +11,13 @@ from .validators import bounded_int_arg
 
 @api_bp.route("/products", methods=["GET"])
 def get_products():
-    return jsonify(Product.get_all(bounded_int_arg("limit", 20, 1, 100))), 200
+    limit = bounded_int_arg("limit", 20, 1, 100)
+    offset = bounded_int_arg("offset", 0, 0, 10000000)
+    items, total = catalog_page(offset, limit, request.args.get("q", "").strip()[:500],
+                                request.args.get("category", "").strip()[:500])
+    if request.args.get("paginate") == "1":
+        return jsonify(items=items, total=total)
+    return jsonify(items)
 
 
 @api_bp.route("/products/<product_id>", methods=["GET"])

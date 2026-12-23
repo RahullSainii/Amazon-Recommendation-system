@@ -10,7 +10,8 @@ Clears and repopulates the `products` collection.
 import json
 import os
 
-from database import db
+import gzip
+import sys
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "data")
 META_JSONL = os.path.join(DATA_DIR, "meta.jsonl")
@@ -71,7 +72,18 @@ def _build_products():
     return products
 
 
+def build_storefront():
+    """Export public product fields only, without connecting to a database."""
+    path = os.path.join(os.path.dirname(__file__), "storefront.jsonl.gz")
+    with gzip.open(path, "wt", encoding="utf-8") as out:
+        for item in _build_products():
+            item["about_product"] = item["about_product"][:300]
+            out.write(json.dumps({k: v for k, v in item.items() if v != ""}) + "\n")
+
+
 def seed_products():
+    from database import db
+
     if not os.path.exists(META_JSONL):
         raise FileNotFoundError(f"Metadata not found: {META_JSONL}")
     products = _build_products()
@@ -88,4 +100,9 @@ def seed_products():
 
 
 if __name__ == "__main__":
-    seed_products()
+    if sys.argv[1:] == ["--storefront"]:
+        build_storefront()
+    elif len(sys.argv) == 1:
+        seed_products()
+    else:
+        raise SystemExit("Usage: python seed_v2.py [--storefront]")

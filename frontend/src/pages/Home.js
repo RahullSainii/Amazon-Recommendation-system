@@ -8,60 +8,73 @@ import { useShop } from '../context/ShopContext';
 import API_URL from '../lib/apiBase';
 import ProductImage from '../components/ProductImage';
 
+const PAGE_SIZE = 40;
+
 const Home = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const { addToCart, toggleWishlist } = useShop();
     const [products, setProducts] = useState([]);
+    const [total, setTotal] = useState(0);
+    const [catalogSize, setCatalogSize] = useState(null);
+    const [categories, setCategories] = useState(['All']);
     const [loading, setLoading] = useState(true);
-    const [filteredProducts, setFilteredProducts] = useState([]);
+    const [failed, setFailed] = useState(false);
+    const [attempt, setAttempt] = useState(0);
+    const [page, setPage] = useState(0);
+    const [query, setQuery] = useState('');
     const [message, setMessage] = useState('');
     const [activeCategory, setActiveCategory] = useState('All');
 
     useEffect(() => {
-        const fetchProducts = async () => {
+        const controller = new AbortController();
+        setLoading(true);
+        setFailed(false);
+        const timer = setTimeout(async () => {
             try {
-                const response = await axios.get(`${API_URL}/api/products?limit=40`);
-                setProducts(response.data);
-                setFilteredProducts(response.data);
-            } catch (error) {
-                console.error('Error fetching products:', error);
+                const { data } = await axios.get(`${API_URL}/api/products`, {
+                    params: {
+                        limit: PAGE_SIZE, offset: page * PAGE_SIZE, paginate: 1,
+                        q: query.trim(), category: activeCategory === 'All' ? '' : activeCategory,
+                    },
+                    signal: controller.signal,
+                    timeout: 60000,
+                });
+                if (controller.signal.aborted) return;
+                // Support the previous array response during rolling deployments.
+                const items = Array.isArray(data) ? data : data.items;
+                const count = Array.isArray(data) ? items.length : data.total;
+                if (!Array.isArray(items) || !Number.isInteger(count) ||
+                    (!items.length && !query.trim() && activeCategory === 'All')) {
+                    throw new Error('Catalog unavailable');
+                }
+                setProducts(items);
+                setTotal(count);
+                if (!query.trim() && activeCategory === 'All' && page === 0) {
+                    setCatalogSize(count);
+                    const names = items.map(p => (p.category || '').split('|')[0].trim());
+                    setCategories([...new Set(['All', ...names.filter(Boolean)])].slice(0, 8));
+                }
+            } catch {
+                if (!controller.signal.aborted) setFailed(true);
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) setLoading(false);
             }
+        }, query ? 300 : 0);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
         };
-        fetchProducts();
-    }, []);
+    }, [page, query, activeCategory, attempt]);
 
-    const categories = ['All', ...new Set(
-        products.map(p => {
-            const cat = p.category || '';
-            return cat.split('|')[0]?.trim() || 'Other';
-        }).filter(Boolean)
-    )].slice(0, 8);
-
-    const handleSearch = (query) => {
-        let base = products;
-        if (activeCategory !== 'All') {
-            base = products.filter(p => (p.category || '').includes(activeCategory));
-        }
-        if (query.trim() === '') {
-            setFilteredProducts(base);
-        } else {
-            const filtered = base.filter(product =>
-                (product.product_name || '').toLowerCase().includes(query.toLowerCase())
-            );
-            setFilteredProducts(filtered);
-        }
+    const handleSearch = (value) => {
+        setQuery(value);
+        setPage(0);
     };
 
     const handleCategoryFilter = (cat) => {
         setActiveCategory(cat);
-        if (cat === 'All') {
-            setFilteredProducts(products);
-        } else {
-            setFilteredProducts(products.filter(p => (p.category || '').includes(cat)));
-        }
+        setPage(0);
     };
 
     const showToast = (msg) => {
@@ -89,13 +102,6 @@ const Home = () => {
         }
     };
 
-    if (loading) return (
-        <div className="page-loading">
-            <div className="spinner" />
-            <span>Loading products...</span>
-        </div>
-    );
-
     return (
         <div className="container" style={{ paddingTop: '32px', paddingBottom: '48px' }}>
             {/* Hero Section */}
@@ -122,7 +128,7 @@ const Home = () => {
                     )}
                 </div>
                 <div style={styles.heroStats}>
-                    <StatCard icon={<TrendingUp size={20} />} value={products.length + '+'} label="Products" />
+                    <StatCard icon={<TrendingUp size={20} />} value={catalogSize?.toLocaleString() ?? '…'} label="Products" />
                     <StatCard icon={<Sparkles size={20} />} value="3" label="ML Models" />
                     <StatCard icon={<Star size={20} />} value="Hybrid" label="Algorithm" />
                 </div>
@@ -153,27 +159,45 @@ const Home = () => {
                     {activeCategory === 'All' ? 'All Products' : activeCategory}
                 </h2>
                 <span style={{ color: 'var(--clr-text-muted)', fontSize: '0.88rem' }}>
-                    {filteredProducts.length} results
+                    {!failed && !loading && `${total.toLocaleString()} results`}
                 </span>
             </div>
 
-            {/* Product Grid */}
-            <div className="product-grid">
-                {filteredProducts.map((product, i) => (
-                    <ProductCard
-                        key={product.product_id}
-                        product={product}
-                        index={i}
-                        onAddToCart={handleAddToCart}
-                        onWishlist={handleWishlist}
-                    />
-                ))}
-            </div>
-
-            {filteredProducts.length === 0 && (
-                <div style={styles.emptyState}>
-                    <p>No products found. Try a different search or category.</p>
+            {loading ? (
+                <div className="page-loading" role="status"><div className="spinner" />Loading products...</div>
+            ) : failed ? (
+                <div style={styles.emptyState} role="alert">
+                    <p>We couldn’t load the catalog. Please try again.</p>
+                    <button className="btn btn-primary" onClick={() => setAttempt(n => n + 1)}>Retry</button>
                 </div>
+            ) : (
+                <>
+                    <div className="product-grid">
+                        {products.map((product, i) => (
+                            <ProductCard
+                                key={product.product_id}
+                                product={product}
+                                index={i}
+                                onAddToCart={handleAddToCart}
+                                onWishlist={handleWishlist}
+                            />
+                        ))}
+                    </div>
+
+                    {products.length === 0 && (
+                        <div style={styles.emptyState}>
+                            <p>No products found. Try a different search or category.</p>
+                        </div>
+                    )}
+
+                    {total > PAGE_SIZE && (
+                        <nav aria-label="Product pages" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 16, marginTop: 24 }}>
+                            <button className="btn btn-primary" disabled={!page} onClick={() => setPage(page - 1)}>Previous</button>
+                            <span>Page {page + 1} of {Math.ceil(total / PAGE_SIZE)}</span>
+                            <button className="btn btn-primary" disabled={(page + 1) * PAGE_SIZE >= total} onClick={() => setPage(page + 1)}>Next</button>
+                        </nav>
+                    )}
+                </>
             )}
 
             {/* Toast */}

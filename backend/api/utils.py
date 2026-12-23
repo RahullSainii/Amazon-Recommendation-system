@@ -4,6 +4,7 @@ import smtplib
 from datetime import datetime, timezone
 from email.message import EmailMessage
 
+from catalog import lookup_product
 from database import db
 from ml_model import rec_system
 
@@ -51,7 +52,7 @@ def get_product_record(product_id):
     product = rec_system.get_product_details(product_id)
     if product:
         return product
-    return db.find_one("products", {"product_id": product_id})
+    return lookup_product(product_id)
 
 
 def hydrate_cart_items(items):

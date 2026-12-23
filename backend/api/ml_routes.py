@@ -1,5 +1,6 @@
 import logging
-import os
+import json
+from pathlib import Path
 import time
 
 from flask import jsonify, request
@@ -8,6 +9,8 @@ from config import Config
 from ml_model import rec_system
 
 from . import api_bp
+from .validators import bounded_int_arg
+from ml.service import SERVING
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +27,20 @@ def _v2_error_value():
 # ------------------------------------------------------------ v1 (legacy) endpoints
 @api_bp.route("/ml/metrics", methods=["GET"])
 def get_ml_metrics():
-    return jsonify(rec_system.get_metrics()), 200
+    return jsonify(_metrics(_get_v2()))
+
+
+def _metrics(model):
+    if model and model.meta.get("serving_mode") == "als":
+        report = json.loads((SERVING / "evaluation.json").read_text())
+        metrics = report["models"]["hybrid_als"]
+        return dict(model_type="ALS (offline evaluation)", n_users=model.als.n_users,
+                       n_items=model.content.n_items,
+                       n_interactions=model.meta["dataset_stats"]["n_interactions"],
+                       precision_at_10=metrics["precision@10"]["mean"],
+                       ndcg_at_10=metrics["ndcg@10"]["mean"],
+                       catalog_coverage=metrics["coverage@10"])
+    return rec_system.get_metrics()
 
 
 @api_bp.route("/ml/health", methods=["GET"])
@@ -36,12 +52,12 @@ def ml_health():
         status = "healthy" if has_model else "degraded"
     v2 = _get_v2()
     return jsonify({
-        "status": status,
-        "model_loaded": has_model,
-        "collaborative_filtering": rec_system.user_factors is not None,
-        "content_based": rec_system.tfidf_matrix is not None,
-        "n_products": len(rec_system.df) if has_model else 0,
-        "eval_metrics": rec_system.get_metrics(),
+        "status": "healthy" if v2 else status,
+        "model_loaded": v2 is not None or has_model,
+        "collaborative_filtering": v2 is not None or rec_system.user_factors is not None,
+        "content_based": v2 is not None or rec_system.tfidf_matrix is not None,
+        "n_products": v2.content.n_items if v2 else (len(rec_system.df) if has_model else 0),
+        "eval_metrics": _metrics(v2),
         "ml_startup_enabled": Config.LOAD_ML_ON_STARTUP,
         "v2": {
             "loaded": v2 is not None,
@@ -71,11 +87,13 @@ def ml_v2_health():
 @api_bp.route("/ml/v2/metrics", methods=["GET"])
 def ml_v2_metrics():
     """Return the latest offline evaluation report if one exists."""
-    from ml.evaluate import EVAL_JSON
-    if not os.path.exists(EVAL_JSON):
+    path = SERVING / "evaluation.json"
+    if not path.exists():
+        from ml.evaluate import EVAL_JSON
+        path = Path(EVAL_JSON)
+    if not path.exists():
         return jsonify({"error": "no eval report yet; run python -m ml.evaluate"}), 404
-    import json
-    with open(EVAL_JSON, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8") as f:
         return jsonify(json.load(f)), 200
 
 
@@ -85,13 +103,21 @@ def ml_v2_recommend(user_id: int):
     if v2 is None:
         return jsonify({"error": "v2 unavailable", "details": _v2_error_value()}), 503
 
-    k = int(request.args.get("k", 10))
+    k = bounded_int_arg("k", 10, 1, 50)
     diversify = request.args.get("diversify", "true").lower() != "false"
-    n_candidates = int(request.args.get("n_candidates", 200))
+    n_candidates = bounded_int_arg("n_candidates", 200, k, 2000)
 
     t0 = time.perf_counter()
     recs = v2.recommend(user_id, k=k, n_candidates=n_candidates, diversify=diversify)
     dt_ms = (time.perf_counter() - t0) * 1000.0
+    if v2.meta.get("serving_mode") == "als":
+        from catalog import bundled_products
+        from .utils import parse_price
+        catalog = bundled_products()
+        for rec in recs:
+            product = catalog[rec["item_key"]]
+            rec.update(title=product["product_name"], category=product.get("category", ""),
+                       price=parse_price(product.get("discounted_price")) or None)
 
     return jsonify({
         "user_id": user_id,

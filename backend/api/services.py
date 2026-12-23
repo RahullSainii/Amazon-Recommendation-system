@@ -1,3 +1,4 @@
+import os
 import hashlib
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -77,6 +78,8 @@ def _stable_bucket(value):
 
 
 def get_or_assign_experiment(user_id, experiment_key=DEFAULT_EXPERIMENT_KEY):
+    if os.getenv("ENABLE_RECOMMENDATION_AB_TEST", "false").lower() != "true":
+        return {"experiment_key": experiment_key, "variant_key": "hybrid"}
     existing = db.find_one("user_experiment_assignments", {"user_id": user_id, "experiment_key": experiment_key})
     if existing:
         return existing
@@ -148,14 +151,15 @@ def _v2():
 def _hydrate_v2_recs(v2_recs):
     """Map v2 recommendation dicts (keyed by item_key) into the storefront
     product shape the frontend expects, enriching from the catalog when present."""
-    from .utils import get_product_record  # local import to avoid cycles
+    from catalog import bundled_products
+    catalog = bundled_products()
 
     hydrated = []
     for rec in v2_recs:
         pid = rec.get("item_key")
         if not pid:
             continue
-        product = get_product_record(pid) or {}
+        product = catalog.get(pid) or {}
         price = rec.get("price")
         merged = dict(product)
         merged.update(
@@ -233,11 +237,11 @@ def cache_recommendations(user_id, variant, limit, recs, ttl_seconds=600):
 
 
 def get_cached_similar_products(product_id, limit):
-    return cache_get_json(f"similar:{product_id}:limit:{limit}")
+    return cache_get_json(f"similar:v2:{product_id}:limit:{limit}")
 
 
 def cache_similar_products(product_id, limit, products, ttl_seconds=3600):
-    return cache_set_json(f"similar:{product_id}:limit:{limit}", products, ttl_seconds)
+    return cache_set_json(f"similar:v2:{product_id}:limit:{limit}", products, ttl_seconds)
 
 
 def _increment_event_counters(event_type, timestamp=None, amount=1):

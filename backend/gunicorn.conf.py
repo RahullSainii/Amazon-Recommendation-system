@@ -17,7 +17,7 @@ bind = f"0.0.0.0:{os.environ.get('PORT', '5000')}"
 
 # Keep worker count low (each worker holds its own model copy); scale with
 # threads instead. Override via WEB_CONCURRENCY / GUNICORN_THREADS.
-workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
+workers = int(os.environ.get("WEB_CONCURRENCY", "1"))
 threads = int(os.environ.get("GUNICORN_THREADS", "4"))
 worker_class = "gthread"
 

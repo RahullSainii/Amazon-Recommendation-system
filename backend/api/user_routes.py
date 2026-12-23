@@ -47,7 +47,8 @@ def get_recommendations():
     limit = bounded_int_arg("limit", 8, 1, 50)
     assignment = services.get_or_assign_experiment(request.user_id)
     variant = assignment.get("variant_key", "hybrid")
-    cached = services.get_cached_recommendations(request.user_id, variant, limit)
+    # Live ALS depends on recent interactions. Cache only the popularity control.
+    cached = services.get_cached_recommendations(request.user_id, variant, limit) if variant == "popularity" else None
     if cached:
         services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, cached)
         return jsonify(cached), 200
@@ -94,7 +95,8 @@ def get_recommendations():
             },
         )
         services.track_recommendation_impressions(DEFAULT_EXPERIMENT_KEY, variant, recs)
-        services.cache_recommendations(request.user_id, variant, limit, recs)
+        if variant == "popularity":
+            services.cache_recommendations(request.user_id, variant, limit, recs)
 
     return jsonify(recs), 200
 

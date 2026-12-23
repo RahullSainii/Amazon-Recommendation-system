@@ -96,7 +96,9 @@ const Dashboard = () => {
                     <p style={styles.heroSub}>
                         Your personalized feed is powered by{' '}
                         <strong style={{ color: '#fff' }}>
-                            {recStrategy === 'hybrid_cf_popularity' ? 'Hybrid CF + Popularity' :
+                            {recStrategy === 'als_seed_foldin' ? 'ALS based on your activity' :
+                                recStrategy === 'popularity' ? 'Popular picks for new shoppers' :
+                                recStrategy === 'hybrid_cf_popularity' ? 'Hybrid CF + Popularity' :
                                 recStrategy === 'content_based_history' ? 'Content-Based Filtering' :
                                     recStrategy === 'popularity_baseline' ? 'Popularity Baseline' : 'our ML engine'}
                         </strong>.

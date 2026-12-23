@@ -114,7 +114,7 @@ class RecommenderV2:
             self.content is not None,
             self.als is not None,
             self.index_als is not None,
-            self.store is not None,
+            self._popularity_order is not None,
         ])
 
     # ---------------------------------------------------------- fit
@@ -241,7 +241,7 @@ class RecommenderV2:
         scores_a, cand_a = self.index_als.search(u_vec, n_candidates)
         candidates = cand_a[0]
 
-        prof = self.store.user_content_profile.get(int(user_id))
+        prof = self.store.user_content_profile.get(int(user_id)) if self.store is not None else None
         if prof is not None and np.any(prof):
             _, cand_c = self.index_content.search(prof, n_content_candidates)
             candidates = np.union1d(candidates, cand_c[0])
@@ -250,7 +250,7 @@ class RecommenderV2:
             candidates = np.union1d(candidates, self._popularity_order[:n_pop_candidates])
 
         # -------- filter seen
-        if exclude_seen:
+        if exclude_seen and self.store is not None:
             seen = self.store.user_history.get(int(user_id), np.empty(0, dtype=np.int32))
             candidates = np.setdiff1d(candidates, seen, assume_unique=False)
 

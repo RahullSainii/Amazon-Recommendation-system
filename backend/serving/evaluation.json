@@ -1,0 +1,194 @@
+{
+  "k": 10,
+  "n_test_users": 6000,
+  "n_train_interactions": 719824,
+  "n_test_interactions": 94693,
+  "n_items": 25612,
+  "n_users": 94762,
+  "split_date": "2023-08-29 06:52:23",
+  "elapsed_sec": 208.39,
+  "pipeline_meta": {
+    "artifacts_version": "v2.0",
+    "elapsed_sec": 264.82,
+    "content_dim": 64,
+    "als_factors": 64,
+    "als_iterations": 20,
+    "als_alpha": 40.0,
+    "als_backend": "implicit",
+    "ranker_enabled": true,
+    "ranker_estimators": 300,
+    "dataset_stats": {
+      "n_users": 94762,
+      "n_items": 25612,
+      "n_interactions": 814586,
+      "n_train": 719824,
+      "n_test_raw": 94762,
+      "n_test_warm": 94693,
+      "items_with_metadata": 25612,
+      "sparsity": 0.999664,
+      "split_ts": 1693291943,
+      "split_date": "2023-08-29 06:52:23",
+      "median_interactions_per_user": 6,
+      "median_interactions_per_item": 12,
+      "min_user_interactions": 5,
+      "min_item_interactions": 5,
+      "test_fraction": 0.2,
+      "split_mode": "leave_last_out",
+      "elapsed_sec": 5.12,
+      "source": "Amazon Reviews 2023 (Video_Games, 5-core)"
+    }
+  },
+  "models": {
+    "random": {
+      "precision@10": {
+        "mean": 3e-05,
+        "ci95_low": 0.0,
+        "ci95_high": 8e-05
+      },
+      "recall@10": {
+        "mean": 0.00033,
+        "ci95_low": 0.0,
+        "ci95_high": 0.00083
+      },
+      "ndcg@10": {
+        "mean": 0.00016,
+        "ci95_low": 0.0,
+        "ci95_high": 0.00042
+      },
+      "map@10": {
+        "mean": 0.0001,
+        "ci95_low": 0.0,
+        "ci95_high": 0.00032
+      },
+      "coverage@10": 0.9064,
+      "gini_exposure@10": 0.291
+    },
+    "popularity": {
+      "precision@10": {
+        "mean": 0.0023,
+        "ci95_low": 0.00193,
+        "ci95_high": 0.00265
+      },
+      "recall@10": {
+        "mean": 0.023,
+        "ci95_low": 0.01933,
+        "ci95_high": 0.0265
+      },
+      "ndcg@10": {
+        "mean": 0.01128,
+        "ci95_low": 0.00932,
+        "ci95_high": 0.01334
+      },
+      "map@10": {
+        "mean": 0.00779,
+        "ci95_low": 0.00614,
+        "ci95_high": 0.00952
+      },
+      "coverage@10": 0.0006,
+      "gini_exposure@10": 0.3209
+    },
+    "item_item_cf": {
+      "precision@10": {
+        "mean": 0.00688,
+        "ci95_low": 0.00629,
+        "ci95_high": 0.00756
+      },
+      "recall@10": {
+        "mean": 0.06883,
+        "ci95_low": 0.06291,
+        "ci95_high": 0.07559
+      },
+      "ndcg@10": {
+        "mean": 0.03864,
+        "ci95_low": 0.03479,
+        "ci95_high": 0.04277
+      },
+      "map@10": {
+        "mean": 0.02939,
+        "ci95_low": 0.02596,
+        "ci95_high": 0.03275
+      },
+      "coverage@10": 0.594,
+      "gini_exposure@10": 0.5831
+    },
+    "als_only": {
+      "precision@10": {
+        "mean": 0.00758,
+        "ci95_low": 0.00692,
+        "ci95_high": 0.00829
+      },
+      "recall@10": {
+        "mean": 0.07583,
+        "ci95_low": 0.06925,
+        "ci95_high": 0.08292
+      },
+      "ndcg@10": {
+        "mean": 0.04013,
+        "ci95_low": 0.03619,
+        "ci95_high": 0.04457
+      },
+      "map@10": {
+        "mean": 0.02933,
+        "ci95_low": 0.02601,
+        "ci95_high": 0.0332
+      },
+      "coverage@10": 0.1226,
+      "gini_exposure@10": 0.6729
+    },
+    "hybrid_als": {
+      "precision@10": {
+        "mean": 0.00758,
+        "ci95_low": 0.00692,
+        "ci95_high": 0.00829
+      },
+      "recall@10": {
+        "mean": 0.07583,
+        "ci95_low": 0.06925,
+        "ci95_high": 0.08292
+      },
+      "ndcg@10": {
+        "mean": 0.04013,
+        "ci95_low": 0.03619,
+        "ci95_high": 0.04457
+      },
+      "map@10": {
+        "mean": 0.02933,
+        "ci95_low": 0.02601,
+        "ci95_high": 0.0332
+      },
+      "coverage@10": 0.1226,
+      "gini_exposure@10": 0.6729
+    },
+    "hybrid_ranker": {
+      "precision@10": {
+        "mean": 0.00442,
+        "ci95_low": 0.00392,
+        "ci95_high": 0.00497
+      },
+      "recall@10": {
+        "mean": 0.04417,
+        "ci95_low": 0.03917,
+        "ci95_high": 0.04967
+      },
+      "ndcg@10": {
+        "mean": 0.02327,
+        "ci95_low": 0.02022,
+        "ci95_high": 0.02631
+      },
+      "map@10": {
+        "mean": 0.01695,
+        "ci95_low": 0.01426,
+        "ci95_high": 0.01965
+      },
+      "coverage@10": 0.5564,
+      "gini_exposure@10": 0.5494
+    }
+  },
+  "retrieval_recall_at_n": {
+    "n_candidates": 500,
+    "mean": 0.4338
+  },
+  "headline_lift_vs_popularity_ndcg": 255.76,
+  "als_lift_vs_popularity_ndcg": 255.76,
+  "headline_lift_vs_itemitem_ndcg": 3.86
+}

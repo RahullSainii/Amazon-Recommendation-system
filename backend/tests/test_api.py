@@ -203,3 +203,26 @@ def test_filter_miss_does_not_replace_existing_catalog(client):
     assert client.get("/api/products?q=absent&paginate=1").get_json() == {"items": [], "total": 0}
     assert client.get("/api/products?offset=1").get_json() == []
     assert client.get("/api/products?q=sample&category=Electronics").get_json()[0]["product_id"] == "P001"
+
+
+def test_serving_recommendations(client, monkeypatch):
+    from ml import service
+    from api import ml_routes
+    model = service.load_serving()
+    monkeypatch.setattr(service, "get_recommender", lambda: model)
+    monkeypatch.setattr(ml_routes, "_get_v2", lambda: model)
+    assert client.get("/api/ml/health").get_json()["model_loaded"]
+    assert client.get("/api/ml/metrics").get_json()["ndcg_at_10"] > 0
+    demo = client.get("/api/ml/v2/recommend/42?k=4").get_json()
+    assert demo["strategy"] == "als_hybrid" and len(demo["results"]) == 4
+    headers = auth_headers(client)
+    url = "/api/recommendations?limit=8"
+    cold = client.get(url, headers=headers).get_json()
+    assert cold[0]["rec_strategy"] == "popularity"
+    seed = cold[0]["product_id"]
+    assert client.post("/api/interactions", headers=headers, json={"product_id": seed}).status_code == 201
+    recs = client.get(url, headers=headers).get_json()
+    assert len(recs) == 8
+    assert all(r["rec_strategy"] == "als_seed_foldin" and r["product_id"] != seed for r in recs)
+    similar = client.get(f"/api/products/{seed}/similar").get_json()
+    assert similar[0]["rec_strategy"] == "content_similar"

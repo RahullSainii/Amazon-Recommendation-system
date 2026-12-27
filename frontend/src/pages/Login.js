@@ -105,12 +105,6 @@ const Login = () => {
                         </button>
                     </form>
 
-                    <div style={styles.divider}>
-                        <span style={styles.dividerLine} />
-                        <span style={styles.dividerText}>or continue with</span>
-                        <span style={styles.dividerLine} />
-                    </div>
-
                     <GoogleSignInButton onError={setError} redirectTo="/dashboard" />
 
                     <p style={styles.footer}>
@@ -189,9 +183,6 @@ const styles = {
         background: 'none', border: 'none', color: 'var(--clr-text-muted)', cursor: 'pointer', padding: 0,
     },
     footer: { fontSize: '0.85rem', color: 'var(--clr-text-muted)', textAlign: 'center' },
-    divider: { display: 'flex', alignItems: 'center', gap: '12px', margin: '4px 0' },
-    dividerLine: { flex: 1, height: '1px', background: 'var(--clr-border)' },
-    dividerText: { fontSize: '0.75rem', color: 'var(--clr-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' },
 };
 
 export default Login;

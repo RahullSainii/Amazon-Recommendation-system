@@ -52,6 +52,11 @@ def get_recommendations():
     variant = assignment.get("variant_key", "hybrid")
     # Live ALS depends on recent interactions. Cache only the popularity control.
     profile = services.user_profile(request.user_id)
+    prefs = db.find_one("preferences", {"user_id": request.user_id}) or {}
+    preferred_categories = [str(cat).lower() for cat in prefs.get("categories", []) if cat]
+    # Onboarding uses storefront sections, which can span raw catalog categories.
+    sections = [section] if section else [key for key in RULES if key in preferred_categories]
+    allowed = frozenset().union(*(department_ids(key) for key in sections)) if sections else None
     cached = services.get_cached_recommendations("control", variant, limit) if variant == "popularity" else None
     if variant == "popularity":
         recs = cached or services.get_v2_popularity(limit * 3) or services.get_popularity_recommendations(limit * 3)
@@ -62,7 +67,7 @@ def get_recommendations():
         # seeds. Fall back to the v1 content model if v2 artefacts are unavailable.
         recs = services.get_v2_recommendations(
             request.user_id, limit * 3, profile=profile, diversify=variant == "diverse",
-            allowed_keys=department_ids(section) if section else None,
+            allowed_keys=allowed,
         )
         if not recs:
             seed_product_ids = services.get_user_seed_product_ids(request.user_id)
@@ -70,15 +75,14 @@ def get_recommendations():
                 request.user_id, limit * 3, seed_product_ids=seed_product_ids
             )
 
-    prefs = db.find_one("preferences", {"user_id": request.user_id}) or {}
-    preferred_categories = [str(cat).lower() for cat in prefs.get("categories", []) if cat]
-    if section:
-        allowed = department_ids(section)
-        recs = [rec for rec in recs if rec["product_id"] in allowed and rec["product_id"] not in profile[1]]
-        recs += mixed_picks(limit, profile[1] | set(profile[0]) | {rec["product_id"] for rec in recs}, [section])
-    elif (not profile[0] and variant != "popularity" and recs
-          and recs[0].get("rec_strategy") == "popularity"):
+    if (not section and not profile[0] and variant != "popularity" and recs
+            and recs[0].get("rec_strategy") == "popularity"):
         recs = mixed_picks(limit, profile[1], preferred_categories)
+    elif sections:
+        excluded = profile[1] | set(profile[0])
+        recs = [rec for rec in recs if rec["product_id"] in allowed and rec["product_id"] not in excluded]
+        if len(recs) < limit:
+            recs += mixed_picks(limit - len(recs), excluded | {rec["product_id"] for rec in recs}, sections)
     elif preferred_categories:
         filtered = [
             rec for rec in recs

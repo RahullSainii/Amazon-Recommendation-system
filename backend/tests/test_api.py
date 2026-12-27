@@ -243,6 +243,14 @@ def test_serving_recommendations(client, monkeypatch):
     audio = client.get("/api/recommendations?section=audio&limit=8", headers=headers).get_json()
     assert len(audio) == 8
     assert all(r["product_id"] in department_ids("audio") and r["rec_strategy"] == "als_seed_foldin" for r in audio)
+    client.put("/api/preferences", json={"categories": ["Audio"]}, headers=headers)
+    personalized = client.get(url, headers=headers).get_json()
+    assert len(personalized) == 8
+    assert all(r["product_id"] in department_ids("audio") and r["rec_strategy"] == "als_seed_foldin"
+               for r in personalized)
+    computers = client.get(url + "&section=computers", headers=headers).get_json()
+    assert len(computers) == 8
+    assert all(r["product_id"] in department_ids("computers") for r in computers)
     similar = client.get(f"/api/products/{seed}/similar").get_json()
     assert similar[0]["rec_strategy"] == "content_similar"
 

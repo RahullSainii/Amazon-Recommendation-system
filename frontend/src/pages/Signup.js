@@ -98,12 +98,6 @@ const Signup = () => {
                         </button>
                     </form>
 
-                    <div style={styles.divider}>
-                        <span style={styles.dividerLine} />
-                        <span style={styles.dividerText}>or</span>
-                        <span style={styles.dividerLine} />
-                    </div>
-
                     <GoogleSignInButton onError={setError} redirectTo="/dashboard" />
 
                     <p style={styles.footer}>
@@ -176,9 +170,6 @@ const styles = {
         background: 'none', border: 'none', color: 'var(--clr-text-muted)', cursor: 'pointer', padding: 0,
     },
     footer: { fontSize: '0.85rem', color: 'var(--clr-text-muted)', textAlign: 'center', marginTop: '4px' },
-    divider: { display: 'flex', alignItems: 'center', gap: '12px', margin: '6px 0' },
-    dividerLine: { flex: 1, height: '1px', background: 'var(--clr-border)' },
-    dividerText: { fontSize: '0.75rem', color: 'var(--clr-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.5px' },
     sidePanel: {
         background: 'linear-gradient(160deg, #17132b 0%, #241d43 55%, #322863 100%)',
         color: '#fff', padding: '36px 28px',

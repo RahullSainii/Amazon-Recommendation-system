@@ -1,6 +1,6 @@
 # AmazonRecs · Personalized product discovery
 
-[Live storefront](https://amazon-recommendation-system-j3tl.vercel.app/) · [Walkthrough](docs/walkthrough.mp4) · [Model health](https://amazon-recommendation-system-2.onrender.com/api/ml/v2/health) · [Benchmark](docs/BENCHMARK.md) · [Operations](docs/OPERATIONS.md)
+[Live storefront](https://shoprecs.vercel.app/) · [Walkthrough](docs/walkthrough.mp4) · [Model health](https://amazon-recommendation-system-2.onrender.com/api/ml/v2/health) · [Benchmark](docs/BENCHMARK.md) · [Operations](docs/OPERATIONS.md)
 
 AmazonRecs helps shoppers explore **25,612 products** and find alternatives based on what they view, save to their cart or purchase. The storefront runs on React and Flask. The recommender uses 64-dimensional ALS factors, FAISS and content embeddings.
 
@@ -12,12 +12,12 @@ Choose a section on Home or Dashboard. Each link opens a dedicated page with sea
 
 | Section | Examples |
 |---|---|
-| [Computers](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/computers) | Keyboards, mice and laptop accessories |
-| [Audio](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/audio) | Headphones, earbuds and microphones |
-| [Mobile](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/mobile) | USB-C cables, screen protectors and watch accessories |
-| [Storage](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/storage) | Hard drives, flash drives and memory cards |
-| [Charging](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/charging) | Cables, power adapters and charging docks |
-| [Games](https://amazon-recommendation-system-j3tl.vercel.app/dashboard/games) | Games, consoles and platform accessories |
+| [Computers](https://shoprecs.vercel.app/dashboard/computers) | Keyboards, mice and laptop accessories |
+| [Audio](https://shoprecs.vercel.app/dashboard/audio) | Headphones, earbuds and microphones |
+| [Mobile](https://shoprecs.vercel.app/dashboard/mobile) | USB-C cables, screen protectors and watch accessories |
+| [Storage](https://shoprecs.vercel.app/dashboard/storage) | Hard drives, flash drives and memory cards |
+| [Charging](https://shoprecs.vercel.app/dashboard/charging) | Cables, power adapters and charging docks |
+| [Games](https://shoprecs.vercel.app/dashboard/games) | Games, consoles and platform accessories |
 
 | Audio catalog | Personalized computer picks |
 |---|---|

@@ -17,6 +17,21 @@ import database as database_module
 from ml_model import rec_system
 
 
+def test_storefront_cors(monkeypatch):
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000")
+    client = app_module.create_app().test_client()
+    origin = "https://shoprecs.vercel.app"
+    response = client.options("/api/auth/login", headers={
+        "Origin": origin,
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Content-Type",
+    })
+    assert response.headers["Access-Control-Allow-Origin"] == origin
+    assert "POST" in response.headers["Access-Control-Allow-Methods"]
+    unrelated = client.options("/api/auth/login", headers={"Origin": "https://other.vercel.app"})
+    assert "Access-Control-Allow-Origin" not in unrelated.headers
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     database_module.db.data_dir = str(tmp_path)

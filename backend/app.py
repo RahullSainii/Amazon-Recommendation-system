@@ -17,6 +17,7 @@ DEFAULT_CORS_ORIGINS = (
     "http://localhost:3000",
     "https://amazon-recsys-frontend.onrender.com",
     "https://amazon-recommendation-system-1.onrender.com",
+    "https://shoprecs.vercel.app",
     "https://amazon-recommendation-system-j3tl.vercel.app",
     re.compile(r"^https://amazon-recommendation-system(?:-[a-z0-9]+)?\.vercel\.app$"),
 )
